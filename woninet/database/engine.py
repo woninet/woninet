@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Engine
+from sqlalchemy import create_engine, inspect, Engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import OperationalError
 from woninet.database.base import Base
@@ -75,6 +75,7 @@ class DatabaseEngine:
             import woninet.database.tables  # noqa: F401
 
             Base.metadata.create_all(bind=self.engine)
+            self._allow_duplicate_macs()
         except OperationalError:
             host = self.engine.url.host
             port = self.engine.url.port
@@ -86,6 +87,22 @@ class DatabaseEngine:
             raise DatabaseConnectionFailed(
                 f"Could not connect to database at {host}:{port}"
             )
+
+    def _allow_duplicate_macs(self) -> None:
+        """
+        Migrate databases created with a unique index on `devices.mac`.
+        """
+        from woninet.database.tables import DeviceTable
+
+        name = "ix_devices_mac"
+        indexes = inspect(self.engine).get_indexes("devices")
+        if not any(i["name"] == name and i["unique"] for i in indexes):
+            return
+
+        index = next(i for i in DeviceTable.__table__.indexes if i.name == name)
+        with self.engine.begin() as connection:
+            index.drop(connection)
+            index.create(connection)
 
     def get_database_engine(self) -> Engine:
         """
