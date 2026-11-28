@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 from yaml import safe_load
 from argparse import Namespace
+from ipaddress import ip_address
 from sqlalchemy.exc import OperationalError
 from woninet.core.engine import NetworkMonitorCore
 from woninet.core.diagnostic import DiagnosticManager
@@ -13,6 +14,8 @@ from woninet.utilities.arguments import args
 from woninet.utilities.logger import get_core_logger, TRACE_LEVEL
 from woninet.utilities.create_configuration import create_config_json
 from woninet.exc import DatabaseConnectionFailed
+from woninet.settings import get_settings
+from woninet.server.security import MIN_PASSWORD_LENGTH
 
 # Global Variables
 LOGGING_YAML_PATH = Path(__file__).parent / "logging.yaml"
@@ -290,8 +293,49 @@ def get_diagnostics() -> DiagnosticManager:
     return diagnostics
 
 
+def is_loopback(host: str) -> bool:
+    """Return whether the host is reachable only from this machine."""
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def check_server_settings(arguments: Namespace, logger: logging.Logger) -> str:
+    """
+    Refuse to start an unprotected dashboard.
+
+    Returns:
+        str: The dashboard password.
+    """
+    secret = get_settings().woninet_password
+    password = secret.get_secret_value() if secret else ""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        logger.error(
+            f"Set WONINET_PASSWORD (at least {MIN_PASSWORD_LENGTH} characters). Quitting."
+        )
+        raise SystemExit(2)
+
+    has_tls = bool(arguments.ssl_certfile and arguments.ssl_keyfile)
+    if not is_loopback(arguments.host) and not has_tls:
+        logger.error(
+            "Listening beyond localhost requires --ssl-certfile and --ssl-keyfile. Quitting."
+        )
+        raise SystemExit(2)
+
+    return password
+
+
 def run_server(
-    ip: str, port: int, log_yaml: dict, diagnostics: DiagnosticManager
+    ip: str,
+    port: int,
+    log_yaml: dict,
+    diagnostics: DiagnosticManager,
+    password: str,
+    ssl_certfile: str | None = None,
+    ssl_keyfile: str | None = None,
 ) -> None:
     """
     Initialize and run the uvicorn ASGI server.
@@ -303,7 +347,15 @@ def run_server(
     """
     from woninet.server.app import app
 
-    config = uvicorn.Config(app, host=ip, port=port, log_config=log_yaml)
+    app.state.dashboard_password = password
+    config = uvicorn.Config(
+        app,
+        host=ip,
+        port=port,
+        log_config=log_yaml,
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
+    )
     server = uvicorn.Server(config)
     app.state.uvicorn_server = server
     app.state.diagnostics = diagnostics
@@ -336,7 +388,9 @@ def main() -> None:
     logger = core_logger
     log_yaml = load_logging_yaml(log_output=arguments.logs)
 
-    local_ip = detect_local_ip(logger=core_logger)
+    serves_web = not arguments.cli and not hasattr(arguments, "func")
+    password = check_server_settings(arguments, core_logger) if serves_web else ""
+
     diagnostics = create_diagnostics()
 
     monitor_manager = MonitorManager()
@@ -355,7 +409,13 @@ def main() -> None:
             monitor_manager.wait()
         else:
             run_server(
-                ip=local_ip, port=port, log_yaml=log_yaml, diagnostics=diagnostics
+                ip=arguments.host,
+                port=port,
+                log_yaml=log_yaml,
+                diagnostics=diagnostics,
+                password=password,
+                ssl_certfile=arguments.ssl_certfile,
+                ssl_keyfile=arguments.ssl_keyfile,
             )
     except KeyboardInterrupt:
         core_logger.info("Keyboard interrupted. Wait for shut down...")

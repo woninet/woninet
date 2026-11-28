@@ -16,6 +16,7 @@ from woninet.server.routes.page.health import router as health_page
 from woninet.server.routes.page.settings import router as settings_page
 from woninet.server.routes.page.about import router as about_page
 from woninet.server.dependencies import get_static_path, require_monitor
+from woninet.server.security import install_security
 from woninet.main import MonitorManager
 from woninet.__init__ import __version__
 
@@ -65,6 +66,7 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url=None,
 )
 patch_fastapi(app=app, redirect_from_root_to_docs=False)
+install_security(app)
 
 # Templates
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
