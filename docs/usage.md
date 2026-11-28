@@ -12,7 +12,7 @@ The simplest way to run Woninet is:
 woninet
 ```
 
-This way you can serve Woninet dashboard on port 8080. In this mode, core logging is set to ERROR to reduce unnecessary output
+Set `WONINET_PASSWORD` first (see the README). The dashboard is then served on `http://127.0.0.1:8080`. In this mode, core logging is set to ERROR to reduce unnecessary output
 
 ## CLI mode (deprecated)
 
