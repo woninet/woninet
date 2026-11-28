@@ -26,10 +26,14 @@ URL = "http://127.0.0.1:8080"
 def build_monitor():
     config = saved_config()
     return main.create_monitor(
-        "127.0.0.1", [], config["database"],
+        "127.0.0.1",
+        [],
+        config["database"],
         config["monitoring"]["arp_noise_limit"],
         config["monitoring"]["max_workers"],
-        main.get_core_logger(), config["alert_rules"], "config.json",
+        main.get_core_logger(),
+        config["alert_rules"],
+        "config.json",
         main.diagnostics,
     )
 
@@ -81,8 +85,16 @@ def known_device(monitor, ip="192.0.2.10", mac="aa:aa:aa:aa:aa:aa"):
 
 @pytest.mark.parametrize(
     "path",
-    ["/", "/api/devices", "/api/settings", "/api/stats", "/api/health",
-     "/docs", "/openapi.json", "/static/js/app.js"],
+    [
+        "/",
+        "/api/devices",
+        "/api/settings",
+        "/api/stats",
+        "/api/health",
+        "/docs",
+        "/openapi.json",
+        "/static/js/app.js",
+    ],
 )
 def test_everything_requires_authentication(anonymous, path):
     assert anonymous.get(path).status_code == 401
@@ -224,7 +236,9 @@ def test_host_going_down_raises_an_alert(monitor, monkeypatch, mac):
 
 def test_fallback_packet_loss_is_a_percentage(monkeypatch):
     monkeypatch.setattr(collectors, "ping_method", "system_ping")
-    monkeypatch.setattr(collectors, "system_ping", lambda **_: PingResult(5.0, 50.0, 0.0))
+    monkeypatch.setattr(
+        collectors, "system_ping", lambda **_: PingResult(5.0, 50.0, 0.0)
+    )
     status = collectors.detect_host(
         "192.0.2.10", "127.0.0.1", arp_table={}, arp_noise_limit=0
     )

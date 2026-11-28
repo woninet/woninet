@@ -350,7 +350,7 @@ def run_server(
 
     app.state.dashboard_password = password
     hosts = set(LOOPBACK_HOSTS) | {name.lower() for name in allowed_hosts or []}
-    if ip not in ("0.0.0.0", "::"):
+    if ip not in ("0.0.0.0", "::"):  # nosec B104 - comparison, not a bind
         hosts.add(ip.lower())
     app.state.allowed_hosts = frozenset(hosts)
     config = uvicorn.Config(
