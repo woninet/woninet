@@ -15,7 +15,7 @@ from woninet.utilities.logger import get_core_logger, TRACE_LEVEL
 from woninet.utilities.create_configuration import create_config_json
 from woninet.exc import DatabaseConnectionFailed
 from woninet.settings import get_settings
-from woninet.server.security import MIN_PASSWORD_LENGTH
+from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
 
 # Global Variables
 LOGGING_YAML_PATH = Path(__file__).parent / "logging.yaml"
@@ -334,6 +334,7 @@ def run_server(
     log_yaml: dict,
     diagnostics: DiagnosticManager,
     password: str,
+    allowed_hosts: list[str] | None = None,
     ssl_certfile: str | None = None,
     ssl_keyfile: str | None = None,
 ) -> None:
@@ -348,6 +349,10 @@ def run_server(
     from woninet.server.app import app
 
     app.state.dashboard_password = password
+    hosts = set(LOOPBACK_HOSTS) | {name.lower() for name in allowed_hosts or []}
+    if ip not in ("0.0.0.0", "::"):
+        hosts.add(ip.lower())
+    app.state.allowed_hosts = frozenset(hosts)
     config = uvicorn.Config(
         app,
         host=ip,
@@ -414,6 +419,7 @@ def main() -> None:
                 log_yaml=log_yaml,
                 diagnostics=diagnostics,
                 password=password,
+                allowed_hosts=arguments.allowed_host,
                 ssl_certfile=arguments.ssl_certfile,
                 ssl_keyfile=arguments.ssl_keyfile,
             )

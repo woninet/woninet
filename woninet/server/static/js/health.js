@@ -204,10 +204,9 @@ async function restart_app() {
     restartBtn.classList.add("loading");
 
     try {
-        const response = await fetch("/api/health/restart");
+        const response = await fetch("/api/health/restart", { method: "POST" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-        renderHealth(await response.json());
         setConnected(true);
 
     } catch (error) {
