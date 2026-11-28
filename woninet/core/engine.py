@@ -88,6 +88,7 @@ class NetworkMonitorCore:
         self._start_uptime = datetime.now()
         self._status: Literal["healthy", "degraded"] = "healthy"
         self.availability_retention_days: int = 90
+        self.metric_retention_days: int = 30
         self._last_availability_prune: date | None = None
         self.diagnostics = diagnostics
         self.local_ip: str = local_ip
@@ -388,7 +389,8 @@ class NetworkMonitorCore:
 
     def prune_availability(self) -> None:
         """
-        Delete counters older than the retention period, at most once per day.
+        Delete counters and metrics older than their retention periods, at most
+        once per day.
         """
         today = date.today()
         if self._last_availability_prune == today:
@@ -396,6 +398,8 @@ class NetworkMonitorCore:
         self._last_availability_prune = today
         cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
         self.storage.delete_old_availability(cutoff=cutoff)
+        metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
+        self.storage.delete_old_metrics(cutoff=metric_cutoff)
 
     def delete_stale_devices(self) -> None:
         """
