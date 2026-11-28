@@ -225,6 +225,7 @@ class AlertEngine:
                 # Update "ok" to "warning"
                 state.state = "warning"
                 state.triggered_at = datetime.now()
+                state.consecutive_checks = default_consecutive_checks
                 self.storage.update_alert_state(state)
                 event = AlertEventTable(
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
@@ -247,6 +248,7 @@ class AlertEngine:
                 # Update "warning" to "ok"
                 state.state = "ok"
                 state.triggered_at = datetime.now()
+                state.consecutive_checks = default_consecutive_checks
                 self.storage.update_alert_state(state)
                 event = AlertEventTable(
                     device_ip=ip, metric=metric, value=value, event_type="recover"

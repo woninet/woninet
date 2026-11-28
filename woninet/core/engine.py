@@ -418,12 +418,16 @@ class NetworkMonitorCore:
         """
         Remove stale device records from storage.
 
-        Devices with a latency of zero and a MAC address of None are treated as stale
-        entries and are deleted from the database history.
+        Offline devices without a MAC address that are no longer monitored targets
+        are deleted. Monitored targets are kept so that outages stay visible.
         """
         device_records = self.storage.list_device_history()
         for device in device_records:
-            if device.latency == 0 and device.mac is None:
+            if (
+                device.latency == 0
+                and device.mac is None
+                and device.ip not in self.candidate_devices
+            ):
                 self.storage.delete_device(device=device)
 
     def delete_stale_availability(self) -> None:
