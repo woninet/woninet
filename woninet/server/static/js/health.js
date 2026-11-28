@@ -92,7 +92,9 @@ function createCard(component, result) {
     const { status, code, message, docs_url } = result;
 
     let docs_helper = null;
-    if (docs_url) {
+    // Only link to HTTPS pages (blocks javascript: and similar URLs).
+    const safeUrl = String(docs_url || "").startsWith("https://") ? docs_url : "";
+    if (safeUrl) {
         docs_helper = "For more information, see:";
     }
     let body;
@@ -108,7 +110,7 @@ function createCard(component, result) {
                 <dt>Message</dt>
                 <dd>${escapeHtml(message || "No message provided.")}</dd>
                 <p>${docs_helper || ""}</p>
-                <a href='${docs_url}' target="_blank" rel="noopener noreferrer">${escapeHtml(docs_url || null)}</a>
+                ${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeUrl)}</a>` : ""}
             </div>
         </dl>`;
     } else if (status === "healthy") {
