@@ -47,6 +47,24 @@ def require_monitor():
     return monitor
 
 
+def require_configurable_monitor():
+    """
+    Return the monitor even when degraded, so bad settings can be repaired.
+
+    Raises:
+        HTTPException: If no monitor instance exists.
+    """
+    monitor = get_monitor_gracefully()
+
+    if monitor is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Monitor is not initialized.",
+        )
+
+    return monitor
+
+
 def get_diagnostics():
     """
     Call `woninet.main.get_diagnostics()` and return the instance of `DiagnosticManager`

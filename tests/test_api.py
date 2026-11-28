@@ -76,8 +76,8 @@ def test_update_settings_api_passes_values_to_monitor(client, fake_monitor):
     assert response.json() == {"success": True}
 
     updates = {k: v for call in fake_monitor.config_updates for k, v in call.items()}
-    assert updates["max_workers"] == "8"
-    assert updates["arp_noise_limit"] == "100"
+    assert updates["max_workers"] == 8
+    assert updates["arp_noise_limit"] == 100.0
     assert updates["target_ip_list"] == ["192.168.1.1-50", "192.168.1.60"]
 
 
@@ -87,7 +87,8 @@ def test_update_settings_api_accepts_partial_form(client, fake_monitor):
     updates = {k: v for call in fake_monitor.config_updates for k, v in call.items()}
     assert response.status_code == 201
     assert response.json()["success"] is True
-    assert updates["max_workers"] == "4"
+    assert updates["max_workers"] == 4
+    assert updates["target_ip_list"] is None
 
 
 def test_update_settings_api_is_reflected_on_next_get(client):
@@ -96,7 +97,7 @@ def test_update_settings_api_is_reflected_on_next_get(client):
     settings = client.get("/api/settings").json()["settings"]
 
     assert str(settings["max_workers"]) == "32"
-    assert str(settings["arp_noise_limit"]) == "75"
+    assert settings["arp_noise_limit"] == 75
 
 
 def _alert_events(response):

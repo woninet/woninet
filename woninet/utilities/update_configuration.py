@@ -1,4 +1,13 @@
 import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from woninet.utilities.validation import (
+    expand_targets,
+    validate_arp_noise_limit,
+    validate_max_workers,
+)
 
 
 def update_config_json(
@@ -8,26 +17,43 @@ def update_config_json(
     target_ip_list: list[str] | None,
 ) -> None:
     """
-    Update and the supplied configuration values and write in the configuration file.
+    Validate the supplied values, then atomically update the configuration file.
 
     Args:
-        config_json_path: Path where the configuration JSON will be written.
+        config_json_path: Path of the configuration JSON file.
         max_workers (int | None): Maximum number of worker threads, or
             `None` to leave the current value unchanged.
         arp_noise_limit (float | None): ARP noise limit, or `None` to
             leave the current value unchanged.
-        target_ip_list (list[str] | None): Target IP addresses to scan, or `None`
-            to scan all the IP addresses in the /24 subnet.
+        target_ip_list (list[str] | None): Target IP addresses to scan, `[]` to
+            stop scanning, or `None` to leave the current value unchanged.
+
+    Raises:
+        ValueError: If a value is invalid. The file is then left untouched.
     """
-    with open(config_json_path, "r") as file:
+    path = Path(config_json_path).resolve()
+    with open(path) as file:
         config_file = json.load(file)
 
     if max_workers is not None:
-        config_file["monitoring"]["max_workers"] = int(max_workers)
+        config_file["monitoring"]["max_workers"] = validate_max_workers(max_workers)
     if arp_noise_limit is not None:
-        config_file["monitoring"]["arp_noise_limit"] = float(arp_noise_limit)
+        config_file["monitoring"]["arp_noise_limit"] = validate_arp_noise_limit(
+            arp_noise_limit
+        )
+    if target_ip_list is not None:
+        expand_targets(target_ip_list)
+        config_file["target_ip_list"] = target_ip_list
 
-    config_file["target_ip_list"] = target_ip_list if target_ip_list is not None else []
-
-    with open(config_json_path, "w") as file:
-        json.dump(config_file, file, indent=4)
+    # Write a temporary file first so a crash cannot leave half a configuration.
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w") as file:
+            json.dump(config_file, file, indent=4)
+            file.flush()
+            os.fsync(file.fileno())
+        shutil.copymode(path, temporary)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
