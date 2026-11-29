@@ -115,12 +115,10 @@ class DeviceRepository:
     ) -> None:
         """
         Log MAC changes and MACs shared between addresses (possible spoofing).
-
-        Logged as errors because server mode hides lower levels.
         """
         if existing is not None and existing.mac:
-            core_logger.error(
-                f"SECURITY | MAC of {dev.ip} changed from {existing.mac} to {dev.mac}"
+            core_logger.security(
+                f"MAC of {dev.ip} changed from {existing.mac} to {dev.mac}"
             )
         other = (
             self.session.query(DeviceTable)
@@ -128,8 +126,8 @@ class DeviceRepository:
             .first()
         )
         if other is not None:
-            core_logger.error(
-                f"SECURITY | MAC {dev.mac} on {dev.ip} is also recorded for {other.ip}"
+            core_logger.security(
+                f"MAC {dev.mac} on {dev.ip} is also recorded for {other.ip}"
             )
 
     def delete(self, device: Device) -> None:

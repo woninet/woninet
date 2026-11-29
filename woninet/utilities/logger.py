@@ -3,7 +3,9 @@ from sys import stdout
 
 # Trace level definition
 TRACE_LEVEL = 5
+SECURITY_LEVEL = 45
 logging.addLevelName(TRACE_LEVEL, "TRACE")
+logging.addLevelName(SECURITY_LEVEL, "SECURITY")
 
 
 def trace(self, msg, *args, **kwargs) -> None:
@@ -11,7 +13,13 @@ def trace(self, msg, *args, **kwargs) -> None:
         self._log(TRACE_LEVEL, msg, args, **kwargs)
 
 
+def security(self, msg, *args, **kwargs) -> None:
+    if self.isEnabledFor(SECURITY_LEVEL):
+        self._log(SECURITY_LEVEL, msg, args, **kwargs)
+
+
 logging.Logger.trace = trace
+logging.Logger.security = security
 
 
 class ColorFormatter(logging.Formatter):
@@ -27,6 +35,7 @@ class ColorFormatter(logging.Formatter):
         logging.INFO: "\033[32m",
         logging.WARNING: "\033[33m",
         logging.ERROR: "\033[31m",
+        SECURITY_LEVEL: "\033[31m",
         logging.CRITICAL: "\033[1;31m",
     }
     RESET = "\033[0m"

@@ -249,7 +249,7 @@ def test_mac_change_is_recorded_and_logged(monitor, caplog):
     known_device(monitor)
     known_device(monitor, mac="bb:bb:bb:bb:bb:bb")
     assert monitor.get_device("192.0.2.10").mac == "bb:bb:bb:bb:bb:bb"
-    assert "SECURITY | MAC of 192.0.2.10 changed" in caplog.text
+    assert "MAC of 192.0.2.10 changed" in caplog.text
 
 
 def test_reused_mac_does_not_erase_another_device(monitor, caplog):

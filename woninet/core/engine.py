@@ -296,10 +296,8 @@ class NetworkMonitorCore:
         macs = {old_ip: mac for old_ip, _, mac in found}
         moved = self.storage.move_devices([(old, new) for old, new, _ in found])
         for old_ip, new_ip in moved:
-            # Logged as an error because server mode hides lower levels.
-            core_logger.error(
-                f"SECURITY | MAC {macs[old_ip]} moved from {old_ip} to {new_ip}; "
-                "record migrated"
+            core_logger.security(
+                f"MAC {macs[old_ip]} moved from {old_ip} to {new_ip}; record migrated"
             )
             # Forget a cached MAC so it is not assigned to the next device.
             if old_ip in candidates and candidates[old_ip].mac == macs[old_ip]:
