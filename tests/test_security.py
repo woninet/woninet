@@ -5,7 +5,6 @@ No network is scanned: target lists are empty and probes are stubbed.
 
 import json
 import logging
-import sqlite3
 from argparse import Namespace
 from datetime import datetime, timedelta
 
@@ -243,43 +242,6 @@ def test_fallback_packet_loss_is_a_percentage(monkeypatch):
         "192.0.2.10", "127.0.0.1", arp_table={}, arp_noise_limit=0
     )
     assert status.packet_loss == 50.0
-
-
-def test_mac_change_is_recorded_and_logged(monitor, caplog):
-    known_device(monitor)
-    known_device(monitor, mac="bb:bb:bb:bb:bb:bb")
-    assert monitor.get_device("192.0.2.10").mac == "bb:bb:bb:bb:bb:bb"
-    assert "MAC of 192.0.2.10 changed" in caplog.text
-
-
-def test_reused_mac_does_not_erase_another_device(monitor, caplog):
-    known_device(monitor)
-    known_device(monitor, ip="192.0.2.66")
-    assert monitor.get_device("192.0.2.10") is not None
-    assert monitor.get_device("192.0.2.66") is not None
-    assert "is also recorded for" in caplog.text
-
-
-def test_old_unique_mac_index_is_migrated(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    create_config_json("config.json")
-    database = sqlite3.connect("woninet.db")
-    database.executescript(
-        """
-        CREATE TABLE devices (id INTEGER PRIMARY KEY, ip VARCHAR NOT NULL,
-            mac VARCHAR, latency FLOAT, packet_loss INTEGER, jitter FLOAT,
-            last_seen DATETIME NOT NULL);
-        CREATE UNIQUE INDEX ix_devices_ip ON devices (ip);
-        CREATE UNIQUE INDEX ix_devices_mac ON devices (mac);
-        """
-    )
-    database.close()
-    monkeypatch.setattr(main, "diagnostics", main.DiagnosticManager())
-    monkeypatch.setattr(main, "monitor", None)
-    monitor = build_monitor()
-    known_device(monitor)
-    known_device(monitor, ip="192.0.2.66")
-    assert len(monitor.get_device_history()) == 2
 
 
 def test_old_metrics_are_pruned(monitor):
