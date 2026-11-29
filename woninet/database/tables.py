@@ -17,8 +17,9 @@ class DeviceTable(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ip: Mapped[str] = mapped_column(String, unique=True, index=True)
-    # Not unique: duplicate MACs happen (proxy ARP, spoofing) and must be recorded.
-    mac: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    mac: Mapped[str | None] = mapped_column(
+        String, unique=True, index=True, nullable=True
+    )
     latency: Mapped[float] = mapped_column(Float, nullable=True)
     packet_loss: Mapped[int] = mapped_column(Integer, nullable=True)
     jitter: Mapped[float] = mapped_column(Float, nullable=True)

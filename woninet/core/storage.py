@@ -55,18 +55,6 @@ class StorageEngine:
             repo.delete(device)
             session.commit()
 
-    def move_devices(self, moves: list[tuple[str, str]]) -> list[tuple[str, str]]:
-        """
-        Move stored devices from their old IP addresses to their new ones.
-
-        Returns:
-            list[tuple[str, str]]: The `(old_ip, new_ip)` moves that were made.
-        """
-        with self.session_factory() as session:
-            moved = DeviceRepository(session).move_many(moves)
-            session.commit()
-            return moved
-
     def list_device_history(self) -> list[Device]:
         """
         Return all stored devices in the database.

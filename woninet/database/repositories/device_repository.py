@@ -1,10 +1,7 @@
 from datetime import datetime
-from logging import getLogger
 from sqlalchemy.orm import Session
 from woninet.database.tables import DeviceTable
 from woninet.core.models import Device
-
-core_logger = getLogger("core")
 
 
 class DeviceRepository:
@@ -32,11 +29,11 @@ class DeviceRepository:
         """
         Insert or update a device into the database.
 
-        The record is looked up by IP address only. Address changes are handled
-        by `move_many()` after a complete scan. If the record is found, its MAC
-        and metric fields are updated. The `last_seen` timestamp is set to
-        `dev.last_seen` or the current time, and is only updated when device is
-        reachable (`dev.latency > 0`).
+        If `dev.ip` is present, the existing record is looked up by IP
+        address, otherwise it is looked up by MAC address. If the record
+        is found, its IP and latency fields are updated. The `last_seen`
+        timestamp is set to `dev.last_seen` or the current time, and is only
+        updated when device is reachable (`dev.latency > 0`).
 
         All changes are committed immediately.
 
@@ -46,14 +43,16 @@ class DeviceRepository:
         existing = (
             self.session.query(DeviceTable).filter(DeviceTable.ip == dev.ip).first()
         )
+        if existing is None and dev.mac:
+            existing = (
+                self.session.query(DeviceTable)
+                .filter(DeviceTable.mac == dev.mac)
+                .first()
+            )
         now = datetime.now()
 
-        if dev.mac and (existing is None or existing.mac != dev.mac):
-            self._report_identity_change(dev, existing)
-
         if existing:
-            if dev.mac:
-                existing.mac = dev.mac
+            existing.ip = dev.ip
             existing.latency = dev.latency
             if dev.latency > 0:
                 existing.last_seen = dev.last_seen or now
@@ -69,66 +68,6 @@ class DeviceRepository:
                 last_seen=dev.last_seen or now,
             )
             self.session.add(existing)
-
-    def move_many(self, moves: list[tuple[str, str]]) -> list[tuple[str, str]]:
-        """
-        Move device records to their new addresses, all at once.
-
-        Each record at an old address keeps its identity, takes the latest state
-        stored for its new address, and replaces the record there. Moving the
-        records together also handles devices that swapped addresses.
-
-        Args:
-            moves (list[tuple[str, str]]): `(old_ip, new_ip)` pairs. Every old
-                address and every new address must appear only once.
-
-        Returns:
-            list[tuple[str, str]]: The moves for which both records existed.
-        """
-        addresses = {ip for pair in moves for ip in pair}
-        query = self.session.query(DeviceTable).filter(DeviceTable.ip.in_(addresses))
-        rows = {row.ip: row for row in query}
-        moves = [(old, new) for old, new in moves if old in rows and new in rows]
-
-        # Read the new state before any record is changed.
-        fields = ("mac", "latency", "packet_loss", "jitter", "last_seen")
-        latest = {
-            new: {field: getattr(rows[new], field) for field in fields}
-            for _, new in moves
-        }
-        sources = {old for old, _ in moves}
-        for _, new in moves:
-            if new not in sources:
-                self.session.delete(rows[new])
-        for old, _ in moves:
-            rows[old].ip = f"moving:{rows[old].id}"  # temporary, always unique
-        self.session.flush()  # free every address before it is reused
-
-        for old, new in moves:
-            rows[old].ip = new
-            for field, value in latest[new].items():
-                setattr(rows[old], field, value)
-        return moves
-
-    def _report_identity_change(
-        self, dev: Device, existing: DeviceTable | None
-    ) -> None:
-        """
-        Log MAC changes and MACs shared between addresses (possible spoofing).
-        """
-        if existing is not None and existing.mac:
-            core_logger.security(
-                f"MAC of {dev.ip} changed from {existing.mac} to {dev.mac}"
-            )
-        other = (
-            self.session.query(DeviceTable)
-            .filter(DeviceTable.mac == dev.mac, DeviceTable.ip != dev.ip)
-            .first()
-        )
-        if other is not None:
-            core_logger.security(
-                f"MAC {dev.mac} on {dev.ip} is also recorded for {other.ip}"
-            )
 
     def delete(self, device: Device) -> None:
         """
