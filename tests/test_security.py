@@ -251,5 +251,5 @@ def test_old_metrics_are_pruned(monitor):
                 "192.0.2.10", "latency", 1.0, datetime.now() - timedelta(days=age)
             )
         )
-    monitor.prune_availability()
+    monitor.prune_availability_and_metrics()
     assert monitor.count_resources()[1] == 1
