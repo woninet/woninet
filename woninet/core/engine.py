@@ -51,7 +51,8 @@ class NetworkMonitorCore:
             the initial enumeration phase.
         availability_retention_days (int): Number of days to retain availability
             data.
-        _last_availability_prune (date | None): Date availability data was
+        metric_retention_days (int): Number of days to retain metric data.
+        _last_prune (date | None): Date availability or metric data was
             last pruned, or `None` if pruning has not run yet.
         _stop_event (threading.Event): Primitive used to signal graceful
             shutdown to the background worker thread.

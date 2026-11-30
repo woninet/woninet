@@ -54,9 +54,13 @@ sudo setcap cap_net_raw=eip venv/bin/python3
 woninet --help
 ```
 
+Before starting Woninet, configure the required environment variables as described in [Environment Variables](#environment-variables).
+
 For Docker, macOS, Windows, and source installs, see [Installation](#installation).
 
 ## Installation
+
+**Note:** Before starting Woninet, configure the required environment variables as described in [Environment Variables](#environment-variables).
 
 ### Option 1: Install from PyPI
 
@@ -116,9 +120,9 @@ chmod +x build_docker.sh
 sudo ./build_docker.sh
 ```
 
-The script runs `docker compose up -d --build` and prints the device's private IP address to standard output so you can open the web interface in a browser.
+The script checks for the `WONINET_PASSWORD` variable in the `.env` file, then runs `docker compose up -d --build` and prints the localhost address to standard output so you can open the web interface in a browser.
 
-To open Woninet manually, type device's private IP address with the default `8080` port in the browser.
+To open Woninet manually, type `http://127.0.0.1:8080` address in the browser.
 
 ### Option 3: Install from source
 
@@ -259,7 +263,7 @@ The precedence order is:
 1. `WONINET_DATABASE_URL` (`.env` file)
 2. `database.path` in `config.json`
 
-The `.env` file is optional. SQLite users can set `path` directly in `config.json`.
+Defining the `WONINET_DATABASE_URL` variable in the `.env` file is optional. SQLite users can set `path` directly in `config.json`. (see []())
 
 The `.env` should be kept in the project's root directory.
 
@@ -282,6 +286,24 @@ The `.env` should be kept in the project's root directory.
 - **Latency:** thresholds are evaluated in milliseconds.
 - **Jitter:** thresholds are evaluated in milliseconds.
 - **Packet loss:** values are percentages in the range 0.0 to 100.0. A value of 100.0 indicates 100% packet loss, and a threshold of 0.0 triggers on any packet loss.
+
+### Environment Variables
+
+For security reasons, Woninet requires a `.env` file containing the dashboard password.
+
+Define the `WONINET_PASSWORD` variable. The dashboard will not start if the `WONINET_PASSWORD` variable is missing or empty.
+
+The `.env` should be kept in the project's root directory.
+
+#### Example
+
+```env
+# Required: dashboard password (user name: admin), at least 12 characters.
+WONINET_PASSWORD=change-me-123456
+# Optional: only for PostgreSQL.
+# WONINET_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/woninet_db
+```
+
 
 ## Usage
 

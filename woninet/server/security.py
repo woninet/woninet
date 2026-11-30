@@ -21,9 +21,11 @@ class LoginThrottle:
     """Block a client address after repeated failed logins."""
 
     def __init__(self) -> None:
+        """Initialize the per-client failed-login history."""
         self._failures: dict[str, deque[float]] = defaultdict(deque)
 
     def is_blocked(self, client: str) -> bool:
+        """Return whether a client has exceeded the failed-login limit."""
         failures = self._failures[client]
         cutoff = time.monotonic() - FAILURE_WINDOW_SECONDS
         while failures and failures[0] < cutoff:
@@ -31,6 +33,7 @@ class LoginThrottle:
         return len(failures) >= MAX_FAILURES
 
     def record_failure(self, client: str) -> None:
+        """Record a failed login for a client address."""
         self._failures[client].append(time.monotonic())
 
 

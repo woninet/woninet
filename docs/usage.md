@@ -75,9 +75,31 @@ By default, logs are printed only to `stdout`
 woninet --logs logs.log
 ```
 
----
-
 # 4. Issues and Troubleshooting
+
+## Serving Woninet on Addresses Other Than Localhost
+
+By default, Woninet listens on `http://127.0.0.1:8080`, making the dashboard accessible only from the local machine.
+
+For security reasons, serving Woninet on addresses other than localhost requires TLS. You must provide a TLS certificate and its corresponding private key using the `--ssl-certfile` and `--ssl-keyfile` options.
+
+Once configured, you can access the dashboard using the `HTTPS` scheme (e.g., `https://192.168.10.10:8080`).
+
+Attempting to serve Woninet on a non-localhost address without providing both TLS files will result in the following error:
+
+```text
+[ERROR] Listening beyond localhost requires --ssl-certfile and --ssl-keyfile. Quitting.
+```
+
+### Command Example
+
+```bash
+Woninet --host 192.168.10.10 \
+    --ssl-certfile path/to/ssl-cert.pem \
+    --ssl-keyfile path/to/ssl-key.pem
+```
+
+**Note:** Ensure that the certificate is valid for the hostname or IP address used to access Woninet. Self-signed certificates may trigger browser security warnings unless explicitly trusted.
 
 ## ARP Noise Limit
 
