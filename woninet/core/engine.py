@@ -91,7 +91,7 @@ class NetworkMonitorCore:
         self._status: Literal["healthy", "degraded"] = "healthy"
         self.availability_retention_days: int = 90
         self.metric_retention_days: int = 30
-        self._last_availability_prune: date | None = None
+        self._last_prune: date | None = None
         self.diagnostics = diagnostics
         self.local_ip: str = local_ip
 
@@ -132,8 +132,9 @@ class NetworkMonitorCore:
         self.storage = StorageEngine(session_factory=self.session_factory)
 
         try:
-            validate_max_workers(max_thread_workers)
-            validate_arp_noise_limit(arp_noise_limit)
+            # Prevent TypeError between `str` and `int` or `float` by Updating values
+            self.max_thread_workers = validate_max_workers(max_thread_workers)
+            self.arp_noise_limit = validate_arp_noise_limit(arp_noise_limit)
         except (TypeError, ValueError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
@@ -400,15 +401,15 @@ class NetworkMonitorCore:
             },
         }
 
-    def prune_availability(self) -> None:
+    def prune_availability_and_metrics(self) -> None:
         """
         Delete counters and metrics older than their retention periods, at most
         once per day.
         """
         today = date.today()
-        if self._last_availability_prune == today:
+        if self._last_prune == today:
             return
-        self._last_availability_prune = today
+        self._last_prune = today
         cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
         self.storage.delete_old_availability(cutoff=cutoff)
         metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
@@ -463,7 +464,7 @@ class NetworkMonitorCore:
         Control methods responsible for deleting stale records for
         keeping the database clean.
         """
-        self.prune_availability()
+        self.prune_availability_and_metrics()
         self.delete_stale_devices()
         self.delete_stale_availability()
         self.delete_stale_alert_states()
