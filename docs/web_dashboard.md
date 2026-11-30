@@ -167,7 +167,7 @@ The `/api/health/restart` route attempts to restart the monitoring service using
 
 This endpoint is intended to recover the monitoring service after configuration issues have been resolved, without restarting the entire application.
 
-This route will redirect user to the `/health` endpoint.
+This route accepts `POST` only and responds with `{"success": true}`.
 
 ### /api/settings - Configuration Settings
 

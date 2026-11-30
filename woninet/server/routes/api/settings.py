@@ -1,12 +1,23 @@
-from fastapi import APIRouter, status, Request, Form, Depends
+from fastapi import APIRouter, HTTPException, Request, Form, Depends, status
 from fastapi.responses import JSONResponse
-from woninet.server.dependencies import require_monitor
+from woninet.server.dependencies import require_configurable_monitor
+from woninet.utilities.validation import (
+    MAX_ARP_NOISE_LIMIT,
+    MAX_WORKERS,
+    MIN_WORKERS,
+    expand_targets,
+)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
+async def submitted_fields(request: Request) -> set[str]:
+    """Tell an empty field (clear it) apart from a missing one (keep it)."""
+    return set((await request.form()).keys())
+
+
 @router.get("")
-def settings(monitor=Depends(require_monitor)):
+def settings(monitor=Depends(require_configurable_monitor)):
     data = monitor.load_config_json()
 
     return JSONResponse(
@@ -24,18 +35,32 @@ def settings(monitor=Depends(require_monitor)):
 @router.post("")
 def update_settings(
     request: Request,
-    max_workers=Form(None),
-    arp_noise_limit=Form(None),
-    target_ip_list=Form(None),
-    monitor=Depends(require_monitor),
+    max_workers: int | None = Form(None, ge=MIN_WORKERS, le=MAX_WORKERS),
+    arp_noise_limit: float | None = Form(
+        None, ge=0, le=MAX_ARP_NOISE_LIMIT, allow_inf_nan=False
+    ),
+    target_ip_list: str | None = Form(None, max_length=4096),
+    fields: set[str] = Depends(submitted_fields),
+    monitor=Depends(require_configurable_monitor),
 ):
+    targets = None
+    if "target_ip_list" in fields:
+        entries = (target_ip_list or "").split(",")
+        targets = [entry.strip() for entry in entries if entry.strip()]
+        try:
+            expand_targets(targets)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)
+            )
+
     monitor.update_configuration(
         max_workers=max_workers,
         arp_noise_limit=arp_noise_limit,
-        target_ip_list=target_ip_list.split(",")
-        if target_ip_list is not None
-        else target_ip_list,
+        target_ip_list=targets,
     )
+    if not monitor.is_healthy():
+        request.app.state.monitor_manager.restart()
 
     return JSONResponse(
         content={

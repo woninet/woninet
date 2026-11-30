@@ -13,6 +13,12 @@ function getDeviceState(device) {
     return "online";
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[ch]));
+}
+
 function createDeviceRow(device) {
     const state = getDeviceState(device);
     const isUp = (device.latency ?? 0) !== 0;
@@ -24,14 +30,14 @@ function createDeviceRow(device) {
     return `
     <tr>
         <td><span class="status-badge ${state}">${state}</span></td>
-        <td><strong>${device.ip}</strong></td>
-        <td>${latency}</td>
+        <td><strong>${escapeHtml(device.ip)}</strong></td>
+        <td>${escapeHtml(latency)}</td>
         <td>${jitter}</td>
         <td>${loss}</td>
-        <td class="cell-mono">${device.mac ?? "--"}</td>
+        <td class="cell-mono">${escapeHtml(device.mac ?? "--")}</td>
         <td>${device.last_seen ? new Date(device.last_seen).toLocaleString() : "--"}</td>
         <td class="cell-action">
-            <a class="device-link" href="/devices/${device.ip}" title="Device details">
+            <a class="device-link" href="/devices/${encodeURIComponent(device.ip)}" title="Device details">
                 <i class="fa fa-ellipsis-v"></i>
             </a>
         </td>

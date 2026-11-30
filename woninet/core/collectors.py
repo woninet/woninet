@@ -5,7 +5,13 @@ import subprocess
 from typing import Generator, Any
 from icmplib import ping, SocketPermissionError, SocketAddressError
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from woninet.core.models import Device, MetricRecord, HostStatus, ScanResult
+from woninet.core.models import (
+    Device,
+    MetricRecord,
+    HostStatus,
+    ScanResult,
+    PingResult,
+)
 from woninet.utilities.ping import system_ping
 from woninet.exc import PingUtilityNotFound
 
@@ -97,6 +103,8 @@ def detect_host(
 
     # ICMP check
     global ping_method
+    # icmplib reports loss as a ratio (0-1); system_ping already reports percent.
+    loss_scale = 1.0
     try:
         if ping_method == "icmplib":
             response = ping(
@@ -107,6 +115,7 @@ def detect_host(
                 privileged=True,
                 interval=1,
             )
+            loss_scale = 100.0
         else:
             response = system_ping(
                 address=target_ip.strip(),
@@ -133,11 +142,11 @@ def detect_host(
         core_logger.error(
             f"Error during ICMP ping at detect_host function, to {target_ip}: {e}"
         )
-        response = 0
+        response = PingResult(0, 0.0, 0.0)
 
     status.latency = response.avg_rtt
     status.jitter = response.jitter
-    status.packet_loss = response.packet_loss * 100
+    status.packet_loss = response.packet_loss * loss_scale
     latency: float = status.latency
     if latency == 0:
         # Latency 0 means device is offline.
@@ -250,6 +259,10 @@ class PingCollector(BaseCollector):
                 device_record.ip == dev.ip for device_record in device_records
             )
 
+            # A known device that stops answering is total loss, so alerts fire.
+            if is_known and not dev.reachable:
+                dev.packet_loss = 100.0
+
             if dev.reachable:
                 core_logger.debug(
                     f"Device {ip}: \tUP,\t MAC={dev.mac}, latency={dev.latency:.2f} ms"
@@ -301,12 +314,7 @@ class PingCollector(BaseCollector):
                         latency_metric.value if latency_metric.value != 0 else None
                     )
                     packet_loss_metric.value = (
-                        packet_loss_metric.value
-                        if (
-                            future_device is not None
-                            and latency_metric.value is not None
-                        )
-                        else None
+                        packet_loss_metric.value if future_device is not None else None
                     )
                     jitter_metric.value = (
                         jitter_metric.value

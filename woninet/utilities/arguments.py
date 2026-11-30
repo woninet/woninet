@@ -66,6 +66,22 @@ configurable alert rules in real time."""
     )
 
     parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="IP address the dashboard listens on (default: %(default)s).",
+    )
+
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="Extra host name accepted in the Host header (repeatable).",
+    )
+
+    parser.add_argument("--ssl-certfile", help="TLS certificate file (PEM).")
+    parser.add_argument("--ssl-keyfile", help="TLS private key file (PEM).")
+
+    parser.add_argument(
         "--logs",
         type=str,
         help="Output path for storing logs.",

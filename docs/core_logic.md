@@ -43,9 +43,9 @@ It is the central controller of the system.
 
 ## 3. IP address Enumeration
 
-Woninet uses the `ManualIPEnumerator` class to generate a dictionary of candidate devices 
-from the user-provided list of IP addresses and ranges. The list can contain single IP
-addresses or ranges. For example:
+Woninet uses `expand_targets()` to validate the user-provided list and generate a
+dictionary of candidate devices. The list can contain up to 1024 IPv4 addresses, given
+as single addresses or last-octet ranges (IPv6 is not accepted). For example:
 
 ```text
 192.168.1.1, 192.168.1.100-200

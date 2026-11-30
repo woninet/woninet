@@ -1,4 +1,3 @@
-from pydantic import ValidationError
 from sqlalchemy import create_engine, Engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import OperationalError
@@ -136,11 +135,9 @@ class DatabaseEngine:
                 )
                 raise ValueError("The database URL or path is not defined.")
 
-        try:
-            settings = get_settings()
-            self.woninet_database_url = settings.woninet_database_url
-        except ValidationError:
-            self.woninet_database_url = self.database_path
+        self.woninet_database_url = (
+            get_settings().woninet_database_url or self.database_path
+        )
 
         if self.woninet_database_url is None:
             self.diagnostics.add_issue(

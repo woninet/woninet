@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-docker compose up -d --build
-
-# Find the IPv4 address used for the default network route.
-HOST_IP=$(ip -4 route get 8.8.8.8 |
-    awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}')
-
-if [[ -z "$HOST_IP" ]]; then
-    echo "Could not determine the host's private IP address." >&2
+if ! grep -Eq '^WONINET_PASSWORD=.{12,}' .env 2>/dev/null; then
+    echo "Add WONINET_PASSWORD=<at least 12 characters> to .env first." >&2
     exit 1
 fi
 
+docker compose up -d --build
+
 echo
-echo "Woninet dashboard:"
-echo "http://${HOST_IP}:8080"
+echo "Woninet dashboard (this machine only): http://127.0.0.1:8080"
+echo "User name: admin"

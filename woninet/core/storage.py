@@ -102,6 +102,15 @@ class StorageEngine:
             repo.insert(metric)
             session.commit()
 
+    def delete_old_metrics(self, cutoff: datetime) -> int:
+        """
+        Delete metrics older than the cutoff and return how many were removed.
+        """
+        with self.session_factory() as session:
+            deleted = MetricRepository(session).delete_older_than(cutoff)
+            session.commit()
+            return deleted
+
     def list_metric_history(self) -> list[MetricRecord]:
         """
         Return stored metric history.

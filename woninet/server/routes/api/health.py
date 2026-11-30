@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Request, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from woninet.server.dependencies import get_diagnostics
 
 router = APIRouter(prefix="/api/health", tags=["health"])
@@ -42,9 +42,9 @@ def health():
     )
 
 
-@router.get("/restart")
+@router.post("/restart")
 def restart(request: Request):
     monitor_manager = request.app.state.monitor_manager
     monitor_manager.restart()
 
-    return RedirectResponse(url="/health", status_code=status.HTTP_303_SEE_OTHER)
+    return JSONResponse(content={"success": True}, status_code=status.HTTP_200_OK)

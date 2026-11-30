@@ -12,13 +12,15 @@ from woninet.core.storage import StorageEngine
 from woninet.core.alerts import AlertEngine, AlertRule
 from woninet.core.subnet_enumerator import SubnetEnumerator
 from woninet.core.diagnostic import DiagnosticManager
-from woninet.core.manual_ip_enumerator import ManualIPEnumerator
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import AlertEventTable
-from woninet.utilities.ip_validator import is_device_ip_valid
-from woninet.utilities.detect_ip_range import detect_ip_range
 from woninet.utilities.detect_gateway import get_default_gateway
 from woninet.utilities.update_configuration import update_config_json
+from woninet.utilities.validation import (
+    expand_targets,
+    validate_arp_noise_limit,
+    validate_max_workers,
+)
 from woninet.exc import PingUtilityNotFound
 
 core_logger = logging.getLogger("core")
@@ -49,7 +51,8 @@ class NetworkMonitorCore:
             the initial enumeration phase.
         availability_retention_days (int): Number of days to retain availability
             data.
-        _last_availability_prune (date | None): Date availability data was
+        metric_retention_days (int): Number of days to retain metric data.
+        _last_prune (date | None): Date availability or metric data was
             last pruned, or `None` if pruning has not run yet.
         _stop_event (threading.Event): Primitive used to signal graceful
             shutdown to the background worker thread.
@@ -88,7 +91,8 @@ class NetworkMonitorCore:
         self._start_uptime = datetime.now()
         self._status: Literal["healthy", "degraded"] = "healthy"
         self.availability_retention_days: int = 90
-        self._last_availability_prune: date | None = None
+        self.metric_retention_days: int = 30
+        self._last_prune: date | None = None
         self.diagnostics = diagnostics
         self.local_ip: str = local_ip
 
@@ -125,12 +129,24 @@ class NetworkMonitorCore:
         core_logger.info(f"Initializing network monitor for {self.local_ip}")
 
         self.subnet_enumerator = SubnetEnumerator()
-        self.manual_ip_enumerator = ManualIPEnumerator(self.diagnostics)
 
         self.storage = StorageEngine(session_factory=self.session_factory)
 
-        self._validate_config_file_target_ip_type()
         try:
+            # Prevent TypeError between `str` and `int` or `float` by Updating values
+            self.max_thread_workers = validate_max_workers(max_thread_workers)
+            self.arp_noise_limit = validate_arp_noise_limit(arp_noise_limit)
+        except (TypeError, ValueError) as e:
+            self.diagnostics.add_issue(
+                component="configuration",
+                code="INVALID_MONITORING_VALUE",
+                message=str(e),
+            )
+            self.set_status("degraded")
+            return
+
+        try:
+            self._validate_config_file_target_ip_type()
             self.candidate_devices = self.enumerate_candidate_devices(target_ip)
         except Exception:
             self.diagnostics.add_issue(
@@ -386,27 +402,34 @@ class NetworkMonitorCore:
             },
         }
 
-    def prune_availability(self) -> None:
+    def prune_availability_and_metrics(self) -> None:
         """
-        Delete counters older than the retention period, at most once per day.
+        Delete counters and metrics older than their retention periods, at most
+        once per day.
         """
         today = date.today()
-        if self._last_availability_prune == today:
+        if self._last_prune == today:
             return
-        self._last_availability_prune = today
+        self._last_prune = today
         cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
         self.storage.delete_old_availability(cutoff=cutoff)
+        metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
+        self.storage.delete_old_metrics(cutoff=metric_cutoff)
 
     def delete_stale_devices(self) -> None:
         """
         Remove stale device records from storage.
 
-        Devices with a latency of zero and a MAC address of None are treated as stale
-        entries and are deleted from the database history.
+        Offline devices without a MAC address that are no longer monitored targets
+        are deleted. Monitored targets are kept so that outages stay visible.
         """
         device_records = self.storage.list_device_history()
         for device in device_records:
-            if device.latency == 0 and device.mac is None:
+            if (
+                device.latency == 0
+                and device.mac is None
+                and device.ip not in self.candidate_devices
+            ):
                 self.storage.delete_device(device=device)
 
     def delete_stale_availability(self) -> None:
@@ -442,7 +465,7 @@ class NetworkMonitorCore:
         Control methods responsible for deleting stale records for
         keeping the database clean.
         """
-        self.prune_availability()
+        self.prune_availability_and_metrics()
         self.delete_stale_devices()
         self.delete_stale_availability()
         self.delete_stale_alert_states()
@@ -538,26 +561,16 @@ class NetworkMonitorCore:
         Raises:
             ValueError: If IP addresses are not valid.
         """
-        candidate_devices = {}
-        if len(target_ip_list) != 0:
-            for target_ip in target_ip_list:
-                if detect_ip_range(ip=target_ip):
-                    candidate_devices.update(
-                        self.manual_ip_enumerator.enumerate_range(target_ip)
-                    )
-                else:
-                    candidate_devices[target_ip] = Device(ip=target_ip)
-        else:
-            candidate_devices = {}
-
-        if not is_device_ip_valid(candidate_devices):
+        try:
+            addresses = expand_targets(target_ip_list)
+        except ValueError as e:
             self.diagnostics.add_issue(
                 component="configuration",
                 code="INVALID_IP_ADDRESS",
-                message="Provided target IP address in `config.json` is not valid.",
+                message=f"Invalid `target_ip_list` in `config.json`. {e}",
             )
-            raise ValueError("IP address is not valid")
-        return candidate_devices
+            raise
+        return {ip: Device(ip=ip) for ip in addresses}
 
     def load_config_json(self) -> dict:
         """
@@ -588,20 +601,22 @@ class NetworkMonitorCore:
             arp_noise_limit (float | None): ARP noise limit, or `None` to
                 leave the current value unchanged.
             target_ip_list (list[str] | None): Target IP addresses to scan, or `None`
-                to scan all the IP addresses in the /24 subnet.
+                to leave the current value unchanged.
         """
         update_config_json(
             self.config_file_path, max_workers, arp_noise_limit, target_ip_list
         )
+        if not self.is_healthy():
+            # The caller restarts the monitor to load the repaired file.
+            return
 
         if max_workers is not None:
             self.max_thread_workers = int(max_workers)
         if arp_noise_limit is not None:
             self.arp_noise_limit = float(arp_noise_limit)
 
-        self.candidate_devices = self.enumerate_candidate_devices(
-            target_ip_list if target_ip_list is not None else []
-        )
+        if target_ip_list is not None:
+            self.candidate_devices = self.enumerate_candidate_devices(target_ip_list)
 
     def _validate_config_file_target_ip_type(self) -> None:
         """

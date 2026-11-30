@@ -64,6 +64,19 @@ class MetricRepository:
         self.session.query(MetricTable).delete()
         self.session.commit()
 
+    def delete_older_than(self, cutoff: datetime) -> int:
+        """
+        Delete metrics recorded before the cutoff.
+
+        Args:
+            cutoff (datetime): Records before this datetime are deleted.
+        """
+        return (
+            self.session.query(MetricTable)
+            .filter(MetricTable.timestamp < cutoff)
+            .delete(synchronize_session=False)
+        )
+
     def count_metrics(self) -> int:
         """
         Return the number of metrics in the database.
