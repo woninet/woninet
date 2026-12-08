@@ -84,6 +84,7 @@ class FakeMonitor:
     ):
         self.storage = storage if storage is not None else FakeStorage()
         self.devices = devices if devices is not None else list(TEST_DEVICES)
+        self.candidate_devices = self.devices
         self.local_ip = "192.168.200.100"
         self.default_gateway = "192.168.200.1"
         self.config: dict = copy.deepcopy(TEST_CONFIG)

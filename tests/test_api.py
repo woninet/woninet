@@ -10,6 +10,22 @@ def test_devices_api_returns_mocked_devices(client):
     assert response.json()["devices"][0]["ip"] == "192.168.1.10"
 
 
+def test_devices_api_flags_non_empty_target_ip_list(client):
+    response = client.get("/api/devices")
+
+    assert response.status_code == 200
+    assert response.json()["is_target_ip_list_empty"] is False
+
+
+def test_devices_api_flags_empty_target_ip_list(client, fake_monitor):
+    fake_monitor.candidate_devices = []
+
+    response = client.get("/api/devices")
+
+    assert response.status_code == 200
+    assert response.json()["is_target_ip_list_empty"] is True
+
+
 def test_device_availability_api_returns_mocked_availability(client, fake_monitor):
     response = client.get("/api/devices/192.168.100.1/availability")
 
