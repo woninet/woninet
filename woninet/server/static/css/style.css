@@ -442,6 +442,112 @@ body {
     to { transform: rotate(360deg); }
 }
 
+/* ---------- Notification ---------- */
+.notification {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 20;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 360px;
+    max-width: calc(100vw - 48px);
+    padding: 16px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid var(--warn);
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(16,24,40,.2);
+}
+
+/* display: flex above would otherwise override the hidden attribute */
+.notification[hidden] {
+    display: none;
+}
+
+.notification-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #fef3c7;
+    color: #b45309;
+    font-size: 1rem;
+}
+
+.notification-body {
+    flex: 1;
+    min-width: 0;
+    font-size: .9rem;
+    line-height: 1.4;
+}
+
+.notification-body strong {
+    color: #92400e;
+}
+
+.notification-body p {
+    margin: 4px 0 0;
+    color: #475569;
+}
+
+.notification-close {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: -6px -6px 0 0;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.notification-close:hover {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.notification-close:focus-visible {
+    outline: 2px solid var(--warn);
+}
+
+/* Countdown line: shrinks to zero as the notification times out */
+.notification-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--warn);
+    transform-origin: left;
+    animation: countdown var(--timeout, 8s) linear forwards;
+}
+
+.notification.keep-alive .notification-progress {
+    display: none;
+}
+
+@keyframes countdown {
+    to { transform: scaleX(0); }
+}
+
+/* Leave room to scroll the last table row above the notification */
+body:has(.notification:not([hidden])) .content {
+    padding-bottom: 140px;
+}
+
 /* ---------- Shared with the device detail page ---------- */
 .status-online   { background-color: var(--good); }
 .status-offline  { background-color: var(--bad); }
@@ -528,5 +634,19 @@ body {
     .toolbar,
     .search-box {
         width: 100%;
+    }
+
+    .notification {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        width: auto;
+        max-width: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .overview-grid {
+        grid-template-columns: 1fr;
     }
 }

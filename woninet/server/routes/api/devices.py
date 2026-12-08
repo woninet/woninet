@@ -22,10 +22,13 @@ def list_devices(
             status_code=status.HTTP_200_OK,
         )
 
+    is_target_ip_list_empty: bool = len(monitor.candidate_devices) == 0
+
     return JSONResponse(
         content={
             "devices": jsonable_encoder(monitor.get_device_history()),
             "gateway": monitor.default_gateway,
+            "is_target_ip_list_empty": is_target_ip_list_empty,
         },
         status_code=status.HTTP_200_OK,
     )

@@ -153,6 +153,19 @@
         </div>
     </div>
 
+    <!-- TARGET IP LIST WARNING -->
+    <div id="target_notification" class="notification" role="alert" hidden>
+        <i class="fa-solid fa-triangle-exclamation notification-icon" aria-hidden="true"></i>
+        <div class="notification-body">
+            <strong>No target IP addresses</strong>
+            <p>The target IP list is empty. Add target IPs from settings to start monitoring.</p>
+        </div>
+        <button id="target_notification_close" class="notification-close" type="button" aria-label="Close notification">
+            <span aria-hidden="true">&times;</span>
+        </button>
+        <span class="notification-progress" aria-hidden="true"></span>
+    </div>
+
     <script src="/static/js/app.js"></script>
 </body>
 </html>

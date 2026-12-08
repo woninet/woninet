@@ -1,5 +1,11 @@
 let lastData = { devices: [], gateway: null };
 
+const NOTIFICATION_TIMEOUT_MS = 8000;
+
+// Set once the warning is closed or times out, so the 8s polling does not reopen it.
+let targetWarningDismissed = false;
+let targetWarningTimer = null;
+
 function getDeviceState(device) {
     const latency = device.latency ?? 0;
     const loss = device.packet_loss ?? 0;
@@ -87,6 +93,46 @@ function renderDevices(data) {
         : `<tr><td colspan="8" class="empty-row">No devices match the current filters.</td></tr>`;
 }
 
+function showTargetNotification() {
+    const notification = document.getElementById("target_notification");
+
+    // Already visible: let the running countdown continue.
+    if (!notification || !notification.hidden) return;
+
+    // The countdown line uses the same duration as the timer.
+    notification.style.setProperty("--timeout", `${NOTIFICATION_TIMEOUT_MS}ms`);
+    notification.classList.remove("keep-alive");
+    notification.hidden = false;
+    targetWarningTimer = setTimeout(dismissTargetNotification, NOTIFICATION_TIMEOUT_MS);
+}
+
+function keepTargetNotificationAlive() {
+    clearTimeout(targetWarningTimer);
+    document.getElementById("target_notification").classList.add("keep-alive");
+}
+
+function hideTargetNotification() {
+    clearTimeout(targetWarningTimer);
+
+    const notification = document.getElementById("target_notification");
+    if (notification) notification.hidden = true;
+}
+
+function dismissTargetNotification() {
+    targetWarningDismissed = true;
+    hideTargetNotification();
+}
+
+function updateTargetNotification(isEmpty) {
+    // Once targets exist again, a later empty list should warn again.
+    if (!isEmpty) targetWarningDismissed = false;
+
+    if (isEmpty && !targetWarningDismissed)
+        showTargetNotification();
+    else
+        hideTargetNotification();
+}
+
 async function loadDevices() {
     const statusDot = document.getElementById("status_dot");
     const statusText = document.getElementById("status_text");
@@ -97,6 +143,10 @@ async function loadDevices() {
 
         lastData = data;
         renderDevices(data);
+
+        // Ignore responses without the flag (e.g. API errors).
+        if (typeof data.is_target_ip_list_empty === "boolean")
+            updateTargetNotification(data.is_target_ip_list_empty);
 
         const gatewayEl = document.getElementById("gateway");
         if (gatewayEl) gatewayEl.textContent = data.gateway || "—";
@@ -114,6 +164,9 @@ async function loadDevices() {
 // Search and filter re-render from the last response instead of refetching.
 document.getElementById("search")?.addEventListener("input", () => renderDevices(lastData));
 document.getElementById("filter_status")?.addEventListener("change", () => renderDevices(lastData));
+
+document.getElementById("target_notification_close")?.addEventListener("click", dismissTargetNotification);
+document.getElementById("target_notification")?.addEventListener("mouseover", keepTargetNotificationAlive);
 
 loadDevices();
 setInterval(loadDevices, 5000);
