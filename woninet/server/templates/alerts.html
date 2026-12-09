@@ -68,17 +68,22 @@
                         <h2>Alert Events</h2>
                         <p id="alert_count" class="panel-meta">Loading…</p>
                     </div>
-                    <div class="toolbar">
+                    <form id="alert_filters" class="toolbar" role="search">
                         <div class="search-box">
                             <i class="fa-solid fa-magnifying-glass"></i>
-                            <input id="alert_search" type="text" placeholder="Search device IP address">
+                            <input id="alert_search" type="text" placeholder="Search device IP address"
+                                   maxlength="45" autocomplete="off" aria-label="Search device IP address">
                         </div>
-                        <select id="alert_type">
+                        <select id="alert_type" aria-label="Filter by event type">
                             <option value="all">All Event Types</option>
                             <option value="trigger">Trigger</option>
                             <option value="recover">Recover</option>
                         </select>
-                    </div>
+                        <button id="alert_search_btn" class="search-btn" type="submit">
+                            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                            <span>Search</span>
+                        </button>
+                    </form>
                 </div>
 
                 <div id="alerts" class="alert-list">
