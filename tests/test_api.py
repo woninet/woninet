@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_dashboard_endpoint(client):
     response = client.get("/")
     assert response.status_code == 200
@@ -166,3 +169,108 @@ def test_alerts_api_returns_empty_list_when_no_events(client, fake_monitor):
 
     assert response.status_code == 200
     assert _alert_events(response) == []
+
+
+def test_alerts_api_filters_by_event_type(client):
+    response = client.get("/api/alerts", params={"event_type": "trigger"})
+
+    assert response.status_code == 200
+
+    events = _alert_events(response)
+    assert len(events) == 2
+    assert {e["event_type"] for e in events} == {"trigger"}
+    assert response.json()["total_events"] == 2
+
+
+def test_alerts_api_filters_by_ip(client):
+    response = client.get("/api/alerts", params={"ip": "192.168.100"})
+
+    assert response.status_code == 200
+
+    events = _alert_events(response)
+    assert [e["device_ip"] for e in events] == ["192.168.100.1"]
+    assert response.json()["total_events"] == 1
+
+
+def test_alerts_api_combines_ip_and_event_type_filters(client):
+    response = client.get(
+        "/api/alerts", params={"ip": "192.168.1.10", "event_type": "recover"}
+    )
+
+    assert response.status_code == 200
+
+    events = _alert_events(response)
+    assert len(events) == 1
+    assert events[0]["device_ip"] == "192.168.1.10"
+    assert events[0]["event_type"] == "recover"
+
+
+def test_alerts_api_returns_no_events_when_filters_match_nothing(client):
+    response = client.get("/api/alerts", params={"ip": "10.0.0.1"})
+
+    assert response.status_code == 200
+    assert _alert_events(response) == []
+    assert response.json()["total_events"] == 0
+    assert response.json()["page_details"]["total_pages"] == 0
+
+
+def test_alerts_api_page_details_use_the_filtered_count(client):
+    response = client.get(
+        "/api/alerts", params={"event_type": "trigger", "page_size": 1}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total_events"] == 2
+    assert response.json()["page_details"] == {
+        "page": 1,
+        "page_size": 1,
+        "total_pages": 2,
+    }
+
+
+def test_alerts_api_passes_filters_and_pagination_to_monitor(client, fake_monitor):
+    response = client.get(
+        "/api/alerts",
+        params={
+            "ip": "  192.168.1.10  ",
+            "event_type": "trigger",
+            "page": 2,
+            "page_size": 5,
+        },
+    )
+
+    assert response.status_code == 200
+    assert fake_monitor.alert_query_calls == [
+        {"limit": 5, "offset": 5, "ip": "192.168.1.10", "event_type": "trigger"}
+    ]
+
+
+def test_alerts_api_sends_no_filters_when_none_are_given(client, fake_monitor):
+    client.get("/api/alerts")
+
+    assert fake_monitor.alert_query_calls == [
+        {"limit": 10, "offset": 0, "ip": None, "event_type": None}
+    ]
+
+
+@pytest.mark.parametrize("blank_ip", ["", "   "])
+def test_alerts_api_treats_blank_ip_as_no_filter(client, fake_monitor, blank_ip):
+    response = client.get("/api/alerts", params={"ip": blank_ip})
+
+    assert response.status_code == 200
+    assert fake_monitor.alert_query_calls[0]["ip"] is None
+    assert len(_alert_events(response)) == 3
+
+
+def test_alerts_api_rejects_unknown_event_type(client, fake_monitor):
+    response = client.get("/api/alerts", params={"event_type": "bogus"})
+
+    assert response.status_code == 422
+    assert fake_monitor.alert_query_calls == []
+
+
+def test_alerts_api_rejects_overlong_ip(client, fake_monitor):
+    response = client.get("/api/alerts", params={"ip": "1" * 46})
+
+    assert response.status_code == 422
+    assert fake_monitor.alert_query_calls == []

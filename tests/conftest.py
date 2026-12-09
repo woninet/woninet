@@ -92,6 +92,7 @@ class FakeMonitor:
         self.config_updates: list[dict] = []
         self.alert_events: list[dict] = list(TEST_ALERT_EVENTS)
         self.availability_calls: list[tuple[int, str]] = []
+        self.alert_query_calls: list[dict] = []
 
     def load_config_json(self):
         return dict(self.config)
@@ -139,11 +140,28 @@ class FakeMonitor:
         global _start_uptime
         return (datetime.now() - _start_uptime).seconds
 
-    def classify_recent_alert_events(self, limit: int = 10, offset: int = 0):
-        return self.alert_events
+    def _filtered_alert_events(self, ip: str | None, event_type: str | None):
+        return [
+            e
+            for e in self.alert_events
+            if (ip is None or ip in e["device_ip"])
+            and (event_type is None or e["event_type"] == event_type)
+        ]
 
-    def count_alert_events(self):
-        return len(self.alert_events)
+    def classify_recent_alert_events(
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        ip: str | None = None,
+        event_type: str | None = None,
+    ):
+        self.alert_query_calls.append(
+            {"limit": limit, "offset": offset, "ip": ip, "event_type": event_type}
+        )
+        return self._filtered_alert_events(ip, event_type)
+
+    def count_alert_events(self, ip: str | None = None, event_type: str | None = None):
+        return len(self._filtered_alert_events(ip, event_type))
 
     def get_availability(
         self,
