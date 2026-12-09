@@ -502,14 +502,27 @@ class NetworkMonitorCore:
         return False
 
     def classify_recent_alert_events(
-        self, limit: int = 10, offset: int = 0
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        ip: str = None,
+        event_type: Literal["trigger", "recover"] = None,
     ) -> list[dict[str, Any]]:
         """
         Re-order and organize the recent alert events
         dictionary keys and values.
+
+        Args:
+            limit (int): Maximum number of alert events to retrieve.
+            offset (int): Number of alert events to skip.
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
         result = []
-        for event in self.storage.get_recent_alert_events(limit=limit, offset=offset):
+        for event in self.storage.get_recent_alert_events(
+            limit=limit, offset=offset, ip=ip, event_type=event_type
+        ):
             result.append(
                 {
                     "device_ip": event.device_ip,
@@ -522,11 +535,18 @@ class NetworkMonitorCore:
             )
         return result
 
-    def count_alert_events(self) -> int:
+    def count_alert_events(
+        self, ip: str, event_type: Literal["trigger", "recover"]
+    ) -> int:
         """
         Return a count of all alert events.
+
+        Args:
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
-        return self.storage.count_alert_events()
+        return self.storage.count_alert_events(ip=ip, event_type=event_type)
 
     def count_resources(self) -> tuple[int, int]:
         """

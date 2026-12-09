@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import date, datetime
 from woninet.core.models import Device, MetricRecord
 from woninet.database.tables import AlertStateTable, AlertEventTable, AvailabilityTable
@@ -190,14 +191,27 @@ class StorageEngine:
             session.commit()
 
     def get_recent_alert_events(
-        self, limit: int = 10, offset: int = 0
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        ip: str = None,
+        event_type: Literal["trigger", "recover"] = None,
     ) -> list[AlertEventTable]:
         """
         Return recent alert events of all devices.
+
+        Args:
+            limit (int): Maximum number of alert events to retrieve.
+            offset (int): Number of alert events to skip.
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
         with self.session_factory() as session:
             repo = AlertEventRepository(session)
-            return repo.fetch_recent_alert_events(limit=limit, offset=offset)
+            return repo.fetch_recent_alert_events(
+                limit=limit, offset=offset, ip=ip, event_type=event_type
+            )
 
     def get_recent_device_alert_events(self, ip: str) -> list[AlertEventTable]:
         """
@@ -207,13 +221,20 @@ class StorageEngine:
             repo = AlertEventRepository(session=session)
             return repo.fetch_recent_device_alert_events(ip=ip)
 
-    def count_alert_events(self) -> int:
+    def count_alert_events(
+        self, ip: str, event_type: Literal["trigger", "recover"]
+    ) -> int:
         """
         Return a count of alert events of all devices.
+
+        Args:
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
         with self.session_factory() as session:
             repo = AlertEventRepository(session=session)
-            return repo.count_alert_events()
+            return repo.count_alert_events(ip, event_type)
 
     def list_availability(self) -> list[AvailabilityTable]:
         """
