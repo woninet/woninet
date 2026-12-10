@@ -1,7 +1,9 @@
 from datetime import datetime
+
 from sqlalchemy.orm import Session
-from woninet.database.tables import DeviceTable
+
 from woninet.core.models import Device
+from woninet.database.tables import DeviceTable
 
 
 class DeviceRepository:

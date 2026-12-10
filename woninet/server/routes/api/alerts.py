@@ -1,6 +1,8 @@
 from typing import Literal
-from fastapi import APIRouter, Query, Depends, status
+
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import JSONResponse
+
 from woninet.server.dependencies import require_monitor
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])

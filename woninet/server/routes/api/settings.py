@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException, Request, Form, Depends, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import JSONResponse
+
 from woninet.server.dependencies import require_configurable_monitor
 from woninet.utilities.validation import (
     MAX_ARP_NOISE_LIMIT,
@@ -49,7 +50,7 @@ def update_settings(
         targets = [entry.strip() for entry in entries if entry.strip()]
         try:
             expand_targets(targets)
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)
             )

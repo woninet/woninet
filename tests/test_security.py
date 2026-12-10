@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-import woninet.core.collectors as collectors
-import woninet.main as main
+from woninet import main
+from woninet.core import collectors
 from woninet.core.models import Device, MetricRecord, PingResult
 from woninet.server.app import app
 from woninet.utilities.create_configuration import create_config_json

@@ -1,6 +1,8 @@
-from sqlalchemy import Integer, String, DateTime, Float, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
 from datetime import datetime
+
+from sqlalchemy import DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
 from woninet.database.base import Base
 
 

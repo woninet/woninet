@@ -1,4 +1,5 @@
 from ipaddress import ip_address
+
 from woninet.core.models import Device
 
 
@@ -31,7 +32,7 @@ def is_device_ip_valid(devices: dict[str, Device]) -> bool:
     Returns:
         bool: Boolean indicating if IP addresses are valid.
     """
-    for ip, dev in devices.items():
+    for ip in devices:
         try:
             ip_address(ip)
         except ValueError:

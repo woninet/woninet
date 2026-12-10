@@ -1,24 +1,26 @@
 import asyncio
-from fastapi import FastAPI, Request, HTTPException, Depends, status
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi_swagger import patch_fastapi
-from contextlib import asynccontextmanager
-from woninet.server.routes.api.devices import router as devices_api
-from woninet.server.routes.api.stats import router as stats_api
+
+from woninet.__init__ import __version__
+from woninet.main import MonitorManager
+from woninet.server.dependencies import get_static_path, require_monitor
 from woninet.server.routes.api.alerts import router as alerts_api
+from woninet.server.routes.api.devices import router as devices_api
 from woninet.server.routes.api.health import router as health_api
 from woninet.server.routes.api.settings import router as settings_api
-from woninet.server.routes.page.devices import router as devices_page
+from woninet.server.routes.api.stats import router as stats_api
+from woninet.server.routes.page.about import router as about_page
 from woninet.server.routes.page.alerts import router as alerts_page
+from woninet.server.routes.page.devices import router as devices_page
 from woninet.server.routes.page.health import router as health_page
 from woninet.server.routes.page.settings import router as settings_page
-from woninet.server.routes.page.about import router as about_page
-from woninet.server.dependencies import get_static_path, require_monitor
 from woninet.server.security import install_security
-from woninet.main import MonitorManager
-from woninet.__init__ import __version__
 
 # Global variables
 TEMPLATES_DIR, STATIC_DIR = get_static_path()

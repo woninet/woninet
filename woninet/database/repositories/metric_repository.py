@@ -1,7 +1,9 @@
 from datetime import datetime
+
 from sqlalchemy.orm import Session
-from woninet.database.tables import MetricTable
+
 from woninet.core.models import MetricRecord
+from woninet.database.tables import MetricTable
 
 
 class MetricRepository:

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
+
 from woninet.server.dependencies import get_diagnostics
 
 router = APIRouter(prefix="/api/health", tags=["health"])

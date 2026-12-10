@@ -1,5 +1,6 @@
 import argparse
-from woninet.utilities.cli_parser import list_devices, show_device_info, report_stats
+
+from woninet.utilities.cli_parser import list_devices, report_stats, show_device_info
 
 
 def args() -> argparse.Namespace:

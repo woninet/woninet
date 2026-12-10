@@ -1,19 +1,23 @@
 import json
 import logging
 import threading
-from datetime import date, datetime, timedelta, time as dt_time
-from typing import Literal, Any
-from sqlalchemy import text, inspect
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
+from typing import Any, Literal
+
+from icmplib import SocketAddressError, SocketPermissionError, ping
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
-from icmplib import ping, SocketPermissionError, SocketAddressError
-from woninet.core.models import Device, MetricRecord
-from woninet.core.collectors import PingCollector
-from woninet.core.storage import StorageEngine
+
 from woninet.core.alerts import AlertEngine, AlertRule
-from woninet.core.subnet_enumerator import SubnetEnumerator
+from woninet.core.collectors import PingCollector
 from woninet.core.diagnostic import DiagnosticManager
+from woninet.core.models import Device, MetricRecord
+from woninet.core.storage import StorageEngine
+from woninet.core.subnet_enumerator import SubnetEnumerator
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import AlertEventTable
+from woninet.exc import PingUtilityNotFound
 from woninet.utilities.detect_gateway import get_default_gateway
 from woninet.utilities.update_configuration import update_config_json
 from woninet.utilities.validation import (
@@ -21,7 +25,6 @@ from woninet.utilities.validation import (
     validate_arp_noise_limit,
     validate_max_workers,
 )
-from woninet.exc import PingUtilityNotFound
 
 core_logger = logging.getLogger("core")
 
@@ -515,16 +518,14 @@ class NetworkMonitorCore:
         Return boolean indicating if device exists for a given IP address.
         """
         exists = self.storage.fetch_device_info(ip=ip)
-        if exists:
-            return True
-        return False
+        return bool(exists)
 
     def classify_recent_alert_events(
         self,
         limit: int = 10,
         offset: int = 0,
-        ip: str = None,
-        event_type: Literal["trigger", "recover"] = None,
+        ip: str | None = None,
+        event_type: Literal["trigger", "recover"] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Re-order and organize the recent alert events
@@ -598,10 +599,11 @@ class NetworkMonitorCore:
 
         Raises:
             ValueError: If IP addresses are not valid.
+            TypeError: If IP addresses are not valid.
         """
         try:
             addresses = expand_targets(target_ip_list)
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
                 code="INVALID_IP_ADDRESS",

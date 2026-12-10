@@ -1,5 +1,7 @@
 from typing import Literal
+
 from sqlalchemy.orm import Session
+
 from woninet.database.tables import AlertEventTable
 
 
@@ -36,8 +38,8 @@ class AlertEventRepository:
         self,
         limit: int = 10,
         offset: int = 0,
-        ip: str = None,
-        event_type: Literal["trigger", "recover"] = None,
+        ip: str | None = None,
+        event_type: Literal["trigger", "recover"] | None = None,
     ) -> list[AlertEventTable]:
         """
         Return the last 10 alert events of all devices.

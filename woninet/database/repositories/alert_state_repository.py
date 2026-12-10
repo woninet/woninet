@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+
 from woninet.database.tables import AlertStateTable
 
 

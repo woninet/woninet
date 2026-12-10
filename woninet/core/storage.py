@@ -1,12 +1,13 @@
-from typing import Literal
 from datetime import date, datetime
+from typing import Literal
+
 from woninet.core.models import Device, MetricRecord
-from woninet.database.tables import AlertStateTable, AlertEventTable, AvailabilityTable
+from woninet.database.repositories.alert_event_repository import AlertEventRepository
+from woninet.database.repositories.alert_state_repository import AlertStateRepository
+from woninet.database.repositories.availability_repository import AvailabilityRepository
 from woninet.database.repositories.device_repository import DeviceRepository
 from woninet.database.repositories.metric_repository import MetricRepository
-from woninet.database.repositories.alert_state_repository import AlertStateRepository
-from woninet.database.repositories.alert_event_repository import AlertEventRepository
-from woninet.database.repositories.availability_repository import AvailabilityRepository
+from woninet.database.tables import AlertEventTable, AlertStateTable, AvailabilityTable
 
 
 class StorageEngine:
@@ -205,8 +206,8 @@ class StorageEngine:
         self,
         limit: int = 10,
         offset: int = 0,
-        ip: str = None,
-        event_type: Literal["trigger", "recover"] = None,
+        ip: str | None = None,
+        event_type: Literal["trigger", "recover"] | None = None,
     ) -> list[AlertEventTable]:
         """
         Return recent alert events of all devices.

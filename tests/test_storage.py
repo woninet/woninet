@@ -1,5 +1,5 @@
-from woninet.core.storage import StorageEngine
 from woninet.core.models import Device, MetricRecord
+from woninet.core.storage import StorageEngine
 
 
 def test_storage_engine_persists_device(db_session):

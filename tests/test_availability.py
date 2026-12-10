@@ -1,4 +1,5 @@
 from datetime import datetime
+
 from woninet.core.engine import NetworkMonitorCore
 
 HOUR = datetime(2026, 10, 28, 14, 0)

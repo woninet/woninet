@@ -1,8 +1,10 @@
-from typing import Literal
 from ipaddress import IPv4Address
-from fastapi import APIRouter, HTTPException, Path, Query, Request, Depends, status
-from fastapi.responses import JSONResponse
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+
 from woninet.server.dependencies import require_monitor
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
