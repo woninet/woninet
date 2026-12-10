@@ -121,10 +121,8 @@ class DatabaseEngine:
                 "Missing required key 'type' under 'database' in 'config.json'."
             )
 
-        if (
-            self.database_type == "sqlite"
-            and self.database_path is None
-            or self.database_path.strip() == ""
+        if self.database_type == "sqlite" and (
+            self.database_path is None or not self.database_path.strip()
         ):
             self.diagnostics.add_issue(
                 component="database",
