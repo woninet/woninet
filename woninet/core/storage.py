@@ -91,6 +91,17 @@ class StorageEngine:
                 metric_repo.count_metrics(),
             )
 
+    def mark_offline_devices(self, last_seen: datetime):
+        """
+        Mark devices that have not been seen since `last_seen` as offline.
+
+        Args:
+            last_seen (datetime): Cutoff time for identifying offline devices.
+        """
+        with self.session_factory() as session:
+            DeviceRepository(session).mark_offline_devices(last_seen=last_seen)
+            session.commit()
+
     def store_metric(self, metric: MetricRecord) -> None:
         """
         Persist newly collected metric record.

@@ -130,3 +130,18 @@ class DeviceRepository:
         """
         total = self.session.query(DeviceTable).count()
         return total
+
+    def mark_offline_devices(self, last_seen: datetime):
+        """
+        Mark devices that have not been seen since `last_seen` as offline by
+        setting their latency and jitter to zero and packet loss to 100.
+
+        Args:
+            last_seen (datetime): Cutoff time for identifying offline devices.
+        """
+        devices = self.session.query(DeviceTable).all()
+        for device in devices:
+            if device.last_seen < last_seen:
+                device.latency = 0.0
+                device.jitter = 0.0
+                device.packet_loss = 100.0

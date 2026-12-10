@@ -93,6 +93,7 @@ class NetworkMonitorCore:
         self.availability_retention_days: int = 90
         self.metric_retention_days: int = 30
         self._last_prune: date | None = None
+        self._last_offline_check: datetime | None = None
         self.diagnostics = diagnostics
         self.local_ip: str = local_ip
 
@@ -260,6 +261,7 @@ class NetworkMonitorCore:
                             pass
                     self.record_availability(cycle_checks, cycle_started)
                     self.clean_up_database()
+                    self.check_offline_devices()
                 self._stop_event.wait(1)
         except (PermissionError, SocketPermissionError):
             core_logger.error("woninet requires root privileges to scan.")
@@ -469,6 +471,22 @@ class NetworkMonitorCore:
         self.delete_stale_devices()
         self.delete_stale_availability()
         self.delete_stale_alert_states()
+
+    def check_offline_devices(self) -> None:
+        """
+        Mark devices as offline if they have not been seen within the past hour.
+        This check runs at most once per hour.
+        """
+        now = datetime.now()
+        if (
+            self._last_offline_check is not None
+            and self._last_offline_check.date == now.date
+            and self._last_offline_check.hour == now.hour
+        ):
+            return
+        self._last_offline_check = now
+
+        self.storage.mark_offline_devices(now - timedelta(hours=1))
 
     def get_device_info(
         self, ip: str
