@@ -58,5 +58,12 @@ woninet = "woninet.main:main"
 test = [
     "pytest>=9.1.1,<9.2",
     "httpx2>=2.16.0,<2.17",
-    "ruff>=0.15.11,<0.16",
+    "ruff>=0.17.6,<0.18",
+]
+
+[tool.ruff.lint]
+ignore = [
+    "B008",
+    "BLE001",
+    "TRY203",
 ]
