@@ -56,7 +56,7 @@ woninet = "woninet.main:main"
 
 [project.optional-dependencies]
 test = [
-    "pytest>=9.1.1,<9.2",
+    "pytest>=9.2.0,<9.3",
     "httpx2>=2.16.0,<2.17",
     "ruff>=0.17.6,<0.18",
 ]
