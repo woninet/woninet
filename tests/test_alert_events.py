@@ -1,6 +1,6 @@
-from woninet.core.storage import StorageEngine
+from woninet.core.alerts import AlertEngine, AlertRule
 from woninet.core.models import MetricRecord
-from woninet.core.alerts import AlertRule, AlertEngine
+from woninet.core.storage import StorageEngine
 
 
 def test_latency_trigger_alert_event(db_session):

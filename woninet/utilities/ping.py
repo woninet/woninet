@@ -1,7 +1,8 @@
+import platform
 import re
 import shutil
-import platform
 import subprocess
+
 from woninet.core.models import PingResult
 from woninet.exc import PingUtilityNotFound
 

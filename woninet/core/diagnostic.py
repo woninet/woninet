@@ -1,4 +1,4 @@
-from typing import TypedDict, Optional
+from typing import TypedDict
 from uuid import uuid4
 
 
@@ -16,7 +16,7 @@ class DiagnosticIssue(TypedDict):
     id: str
     code: str
     message: str
-    docs_url: Optional[str]
+    docs_url: str | None
 
 
 class DiagnosticManager:
@@ -34,7 +34,7 @@ class DiagnosticManager:
         self.issues: dict[str, DiagnosticIssue] = {}
 
     def add_issue(
-        self, component: str, code: str, message: str, docs_url: Optional[str] = None
+        self, component: str, code: str, message: str, docs_url: str | None = None
     ) -> None:
         """
         Register a new diagnostic issue.

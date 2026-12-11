@@ -37,12 +37,12 @@ def expand_targets(entries: list[str]) -> list[str]:
         ValueError: If an entry is invalid or there are too many targets.
     """
     if not isinstance(entries, list):
-        raise ValueError("target_ip_list must be a list.")
+        raise TypeError("target_ip_list must be a list.")
 
     addresses: dict[str, None] = {}  # insertion-ordered set
     for entry in entries:
         if not isinstance(entry, str):
-            raise ValueError("Every target must be a string.")
+            raise TypeError("Every target must be a string.")
         start_text, dash, end_text = entry.strip().partition("-")
         try:
             start = IPv4Address(start_text)

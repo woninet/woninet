@@ -1,5 +1,6 @@
 import json
 from typing import Any
+
 from woninet.main import NetworkMonitorCore
 
 

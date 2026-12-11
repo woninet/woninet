@@ -1,4 +1,5 @@
 import logging
+
 from woninet.core.models import Device
 
 core_logger = logging.getLogger("core")

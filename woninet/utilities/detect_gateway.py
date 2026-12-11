@@ -1,6 +1,7 @@
-from logging import getLogger
 import platform
 import subprocess
+from logging import getLogger
+
 from woninet.core.diagnostic import DiagnosticManager
 
 core_logger = getLogger("core")

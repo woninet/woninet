@@ -1,11 +1,13 @@
-import pytest
 import copy
 from datetime import datetime
+
+import pytest
 from fastapi.testclient import TestClient
-from woninet.server.app import app
+
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import DeviceTable
+from woninet.server.app import app
 from woninet.server.dependencies import require_configurable_monitor, require_monitor
 
 _start_uptime = datetime.now()
@@ -137,7 +139,6 @@ class FakeMonitor:
         return {"connection": "ok", "schema": "ok"}
 
     def uptime(self):
-        global _start_uptime
         return (datetime.now() - _start_uptime).seconds
 
     def _filtered_alert_events(self, ip: str | None, event_type: str | None):

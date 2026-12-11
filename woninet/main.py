@@ -1,21 +1,23 @@
-import socket
-import logging
-import uvicorn
 import json
+import logging
+import socket
 import threading
-from pathlib import Path
-from yaml import safe_load
 from argparse import Namespace
 from ipaddress import ip_address
+from pathlib import Path
+
+import uvicorn
 from sqlalchemy.exc import OperationalError
-from woninet.core.engine import NetworkMonitorCore
+from yaml import safe_load
+
 from woninet.core.diagnostic import DiagnosticManager
-from woninet.utilities.arguments import args
-from woninet.utilities.logger import get_core_logger, TRACE_LEVEL
-from woninet.utilities.create_configuration import create_config_json
+from woninet.core.engine import NetworkMonitorCore
 from woninet.exc import DatabaseConnectionFailed
-from woninet.settings import get_settings
 from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
+from woninet.settings import get_settings
+from woninet.utilities.arguments import args
+from woninet.utilities.create_configuration import create_config_json
+from woninet.utilities.logger import TRACE_LEVEL, get_core_logger
 
 # Global Variables
 LOGGING_YAML_PATH = Path(__file__).parent / "logging.yaml"
@@ -33,9 +35,6 @@ class MonitorManager:
         """
         Initialize the manager with the configured JSON path and diagnostics state.
         """
-        global config_json_path
-        global diagnostics
-
         self.config_path = config_json_path
         self.diagnostics = diagnostics
         self._lock = threading.RLock()
@@ -265,7 +264,6 @@ def get_monitor() -> NetworkMonitorCore:
     Returns the instance of NetworkMonitorCore for easier access in both CLI mode
     and web dashboard.
     """
-    global monitor
     return monitor
 
 
@@ -289,7 +287,6 @@ def get_diagnostics() -> DiagnosticManager:
     Returns:
         DiagnosticManager: The active diagnostics manager used throughout the app.
     """
-    global diagnostics
     return diagnostics
 
 
@@ -374,7 +371,6 @@ def main() -> None:
     monitor based on command-line arguments.
     """
     global diagnostics
-    global monitor
     global config_json_path
     global logger
 

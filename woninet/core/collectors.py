@@ -1,19 +1,22 @@
-import re
 import logging
 import platform
+import re
 import subprocess
-from typing import Generator, Any
-from icmplib import ping, SocketPermissionError, SocketAddressError
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
+
+from icmplib import SocketAddressError, SocketPermissionError, ping
+
 from woninet.core.models import (
     Device,
-    MetricRecord,
     HostStatus,
-    ScanResult,
+    MetricRecord,
     PingResult,
+    ScanResult,
 )
-from woninet.utilities.ping import system_ping
 from woninet.exc import PingUtilityNotFound
+from woninet.utilities.ping import system_ping
 
 core_logger = logging.getLogger("core")
 ping_method = "icmplib"
@@ -58,7 +61,7 @@ def detect_host(
     timeout: float = 1.0,
     stop_event=None,
     arp_noise_limit: float = 300.0,
-    arp_table: dict[str, str] = None,
+    arp_table: dict[str, str] | None = None,
 ) -> HostStatus | None:
     """
     Combined ARP + ICMP detection for accurate device status.
