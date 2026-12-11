@@ -29,7 +29,7 @@ dependencies = [
     "PyYAML>=6.0.4,<6.1",
     "SQLAlchemy>=2.0.46,<2.1",
     "python-multipart==0.0.32",
-    "fastapi-swagger>=0.4.64,<0.5",
+    "fastapi-swagger>=0.4.68,<0.5",
     "psycopg[binary]>=3.3.10,<3.4",
     "pydantic-settings>=2.16.2,<2.17",
 ]
