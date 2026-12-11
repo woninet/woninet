@@ -25,7 +25,7 @@ dependencies = [
     "icmplib>=3.0.4,<3.1",
     "fastapi>=0.167.0,<0.168.0",
     "Jinja2>=3.1.6,<3.2",
-    "uvicorn>=0.44.0,<0.45",
+    "uvicorn>=0.56.0,<0.57",
     "PyYAML>=6.0.4,<6.1",
     "SQLAlchemy>=2.0.46,<2.1",
     "python-multipart==0.0.32",
