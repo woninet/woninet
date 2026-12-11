@@ -26,7 +26,7 @@ dependencies = [
     "fastapi>=0.136.0,<0.137",
     "Jinja2>=3.1.6,<3.2",
     "uvicorn>=0.44.0,<0.45",
-    "PyYAML>=6.0.3,<6.1",
+    "PyYAML>=6.0.4,<6.1",
     "SQLAlchemy>=2.0.46,<2.1",
     "python-multipart==0.0.32",
     "fastapi-swagger>=0.4.64,<0.5",
