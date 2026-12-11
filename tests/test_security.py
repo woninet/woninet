@@ -15,6 +15,7 @@ from woninet import main
 from woninet.core import collectors
 from woninet.core.models import Device, MetricRecord, PingResult
 from woninet.server.app import app
+from woninet.server.security import LoginThrottle
 from woninet.utilities.create_configuration import create_config_json
 
 PASSWORD = "correct-horse-battery"
@@ -55,7 +56,10 @@ def monitor(tmp_path, monkeypatch):
 def security_state(monkeypatch):
     monkeypatch.setattr(app.state, "dashboard_password", PASSWORD, raising=False)
     throttle = getattr(app.state, "login_throttle", None)
-    if throttle is not None:
+
+    if throttle is None:
+        app.state.login_throttle = LoginThrottle()
+    else:
         monkeypatch.setattr(app.state, "login_throttle", type(throttle)())
 
 
