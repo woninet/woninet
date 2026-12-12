@@ -14,7 +14,6 @@ from woninet.core.collectors import PingCollector
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.core.models import Device, MetricRecord
 from woninet.core.storage import StorageEngine
-from woninet.core.subnet_enumerator import SubnetEnumerator
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import AlertEventTable
 from woninet.exc import PingUtilityNotFound
@@ -131,8 +130,6 @@ class NetworkMonitorCore:
             return
 
         core_logger.info(f"Initializing network monitor for {self.local_ip}")
-
-        self.subnet_enumerator = SubnetEnumerator()
 
         self.storage = StorageEngine(session_factory=self.session_factory)
 
