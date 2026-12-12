@@ -115,6 +115,12 @@ class MonitorManager:
             self.diagnostics.remove_all()
             monitor = None
 
+    def get_monitor(self) -> NetworkMonitorCore | None:
+        """
+        Return the global instance of `NetworkMonitorCore`, or `None`.
+        """
+        return monitor
+
 
 def detect_local_ip(logger: logging.Logger) -> str:
     """

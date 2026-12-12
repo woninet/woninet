@@ -680,6 +680,13 @@ class NetworkMonitorCore:
         uptime_seconds = datetime.now() - self._start_uptime
         return uptime_seconds.seconds
 
+    def get_database_type(self) -> str | None:
+        """
+        Return the database engine type, provided in the configuration file
+        (e.g., `SQLite` or `PostgreSQL`).
+        """
+        return self.database_type
+
     def database_health(self) -> dict[str, str]:
         """
         Check the health status of the database.
