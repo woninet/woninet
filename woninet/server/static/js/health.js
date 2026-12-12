@@ -53,6 +53,23 @@ function hasValue(value) {
     return value !== null && value !== undefined && String(value).trim() !== "";
 }
 
+// Human-readable names for known database engines. Unknown engines fall back
+// to the raw value returned by the API.
+const ENGINE_LABELS = {
+    postgresql: "PostgreSQL",
+    postgres:   "PostgreSQL",
+    sqlite:     "SQLite",
+    sqlite3:    "SQLite",
+};
+
+// Accepts values such as "postgresql", "SQLite" or "postgresql+psycopg2".
+function formatEngine(value) {
+    if (!hasValue(value)) return "";
+    const raw = String(value).trim();
+    const base = raw.toLowerCase().split(/[+:]/)[0];
+    return ENGINE_LABELS[base] || raw;
+}
+
 function setConnected(connected) {
     document.getElementById("status_dot").classList.toggle("disconnected", !connected);
     document.getElementById("status_text").textContent = connected ? "Connected" : "Disconnected";
@@ -88,8 +105,15 @@ function worstStatus(statuses) {
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
-function createCard(component, result) {
+// `infoTags` is an optional list of neutral (gray) labels rendered after the
+// status badge, e.g. the database engine.
+function createCard(component, result, infoTags = []) {
     const { status, code, message, docs_url } = result;
+
+    const infoTagsHtml = infoTags
+        .filter(hasValue)
+        .map(tag => `<span class="health-badge information">${escapeHtml(tag)}</span>`)
+        .join("");
 
     let docs_helper = null;
     // Only link to HTTPS pages (blocks javascript: and similar URLs).
@@ -125,7 +149,10 @@ function createCard(component, result) {
             <div class="health-card-icon"><i class="fa-solid ${component.icon}"></i></div>
             <div class="health-card-title">
                 <h3>${escapeHtml(component.label)}</h3>
-                <span class="health-badge ${status}">${status}</span>
+                <div class="health-badges">
+                    <span class="health-badge ${status}">${status}</span>
+                    ${infoTagsHtml}
+                </div>
             </div>
         </div>
         ${body}
@@ -154,8 +181,14 @@ function renderHealth(data) {
         result: parseEntry(findEntry(health, component.key)),
     }));
 
+    const engine = formatEngine(data.database_engine);
+
     document.getElementById("health_cards").innerHTML =
-        results.map(({ component, result }) => createCard(component, result)).join("");
+        results.map(({ component, result }) => {
+            // The engine tag belongs to the Database card only.
+            const tags = component.key === "database" ? [engine] : [];
+            return createCard(component, result, tags);
+        }).join("");
 
     renderOverall(worstStatus(results.map(r => r.result.status)));
 }

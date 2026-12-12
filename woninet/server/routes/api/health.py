@@ -7,7 +7,12 @@ router = APIRouter(prefix="/api/health", tags=["health"])
 
 
 @router.get("")
-def health():
+def health(request: Request):
+    database_engine = None
+    monitor = request.app.state.monitor_manager.get_monitor()
+    if monitor is not None:
+        database_engine: str | None = monitor.get_database_type()
+
     diagnostics = get_diagnostics()
 
     issues = diagnostics.list_issues()
@@ -37,7 +42,8 @@ def health():
                     "error_code": utility.get("code"),
                     "message": utility.get("message"),
                 },
-            }
+            },
+            "database_engine": database_engine,
         },
         status_code=status.HTTP_200_OK,
     )

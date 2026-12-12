@@ -86,9 +86,11 @@
 
 .overall.healthy  { border-left-color: var(--good); }
 .overall.failed   { border-left-color: var(--bad); }
+.overall.information   { border-left-color: var(--muted); }
 
 .overall.healthy  .overall-icon { background: #dcfce7; color: var(--good); }
 .overall.failed   .overall-icon { background: #fee2e2; color: var(--bad); }
+.overall.information   .overall-icon { background: #eef2f7; color: var(--muted); }
 
 /* ---------- Component cards ---------- */
 .health-grid {
@@ -169,6 +171,26 @@
 
 .health-badge.healthy  { background: #dcfce7; color: var(--good); }
 .health-badge.failed   { background: #fee2e2; color: var(--bad); }
+
+/* Neutral informational tag (e.g. database engine) */
+.health-badge.information {
+    background: #eef2f7;
+    color: var(--muted);
+    text-transform: none;   /* keep names such as "PostgreSQL" / "SQLite" intact */
+    letter-spacing: .2px;
+}
+
+.health-badge.information::before {
+    display: none;          /* no status dot on informational tags */
+}
+
+/* Badge + information tags sit on one row and wrap on narrow cards */
+.health-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
 
 /* ---------- Error details ---------- */
 .health-ok {
