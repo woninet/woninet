@@ -70,9 +70,13 @@ class DatabaseEngine:
 
     def init_db(self) -> None:
         """
-        Initialize the database and create missing tables.
+        Create tables for in-memory SQLite. Persistent databases are managed by Alembic.
         """
         try:
+            url = self.engine.url
+            if not (url.get_backend_name() == "sqlite" and url.database == ":memory:"):
+                return
+
             import woninet.database.tables  # noqa: F401
 
             Base.metadata.create_all(bind=self.engine)

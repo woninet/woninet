@@ -1,4 +1,3 @@
-import json
 import logging
 import socket
 import threading
@@ -13,10 +12,11 @@ from yaml import safe_load
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.core.engine import NetworkMonitorCore
 from woninet.exc import DatabaseConnectionFailed
+from woninet.migration import run_migrations
 from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
 from woninet.settings import get_settings
 from woninet.utilities.arguments import args
-from woninet.utilities.create_configuration import create_config_json
+from woninet.utilities.load_configuration import load_config_json
 from woninet.utilities.logger import TRACE_LEVEL, get_core_logger
 
 # Global Variables
@@ -172,29 +172,20 @@ def load_logging_yaml(log_output: str | None) -> dict:
     return config
 
 
-def load_config_json(config_json_path: str) -> dict:
+def configure_alembic_logger(log_yaml: dict) -> None:
     """
-    Load the application's JSON configuration file.
-
-    If the configuration file does not exist, create a default one and
-    load it again.
-
-    Args:
-        config_json_path (str): Path to the configuration JSON file.
-
-    Returns:
-        dict: Parsed configuration data.
+    Apply the Alembic logger from logging.yaml before the migrations run.
+    Uvicorn applies the full configuration later, when the server starts.
     """
-    try:
-        with open(config_json_path) as file:
-            config = json.load(file)
-        return config
-    except FileNotFoundError:
-        create_config_json(config_json_path)
-
-        with open(config_json_path) as file:
-            config = json.load(file)
-        return config
+    logging.config.dictConfig(
+        {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "formatters": log_yaml["formatters"],
+            "handlers": log_yaml["handlers"],
+            "loggers": {"alembic": log_yaml["loggers"]["alembic"]},
+        }
+    )
 
 
 def configure_logger(arguments: Namespace) -> logging.Logger:
@@ -408,6 +399,14 @@ def main() -> None:
             arguments.monitor = monitor
             arguments.func(arguments)
             return
+
+        try:
+            # migrate the database
+            configure_alembic_logger(log_yaml)
+            run_migrations(config_json_path)
+        except Exception:
+            core_logger.error("Database migration failed.")
+            raise
 
         if arguments.cli:
             core_logger.warning(

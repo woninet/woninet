@@ -47,6 +47,7 @@ def saved_config():
 def monitor(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     create_config_json("config.json")
+    main.run_migrations("config.json")
     monkeypatch.setattr(main, "diagnostics", main.DiagnosticManager())
     monkeypatch.setattr(main, "monitor", None)
     return build_monitor()
