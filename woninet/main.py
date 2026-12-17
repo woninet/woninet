@@ -1,4 +1,3 @@
-import json
 import logging
 import socket
 import threading
@@ -16,7 +15,7 @@ from woninet.exc import DatabaseConnectionFailed
 from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
 from woninet.settings import get_settings
 from woninet.utilities.arguments import args
-from woninet.utilities.create_configuration import create_config_json
+from woninet.utilities.load_configuration import load_config_json
 from woninet.utilities.logger import TRACE_LEVEL, get_core_logger
 
 # Global Variables
@@ -170,31 +169,6 @@ def load_logging_yaml(log_output: str | None) -> dict:
                 handlers.remove("file")
 
     return config
-
-
-def load_config_json(config_json_path: str) -> dict:
-    """
-    Load the application's JSON configuration file.
-
-    If the configuration file does not exist, create a default one and
-    load it again.
-
-    Args:
-        config_json_path (str): Path to the configuration JSON file.
-
-    Returns:
-        dict: Parsed configuration data.
-    """
-    try:
-        with open(config_json_path) as file:
-            config = json.load(file)
-        return config
-    except FileNotFoundError:
-        create_config_json(config_json_path)
-
-        with open(config_json_path) as file:
-            config = json.load(file)
-        return config
 
 
 def configure_logger(arguments: Namespace) -> logging.Logger:
