@@ -19,16 +19,10 @@ from woninet.settings import get_settings
 from woninet.utilities.load_configuration import load_config_json
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations" / "alembic"
-BASE_DIR = MIGRATIONS_DIR.resolve().parents[2]
 BASELINE_REVISION = "2074851715ab"
 
 
 def _get_database_url(config_path: str) -> str:
-    config_path = Path(config_path)
-
-    if not config_path.is_absolute():
-        config_path = BASE_DIR / config_path
-
     config = load_config_json(config_path)
     database_config = config.get("database")
 
@@ -47,9 +41,6 @@ def _get_database_url(config_path: str) -> str:
             raise ValueError("SQLite database path is missing.")
 
         path = Path(database_path)
-
-        if not path.is_absolute():
-            path = BASE_DIR / path
 
         return f"sqlite:///{path.resolve()}"
 
