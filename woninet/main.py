@@ -12,6 +12,7 @@ from yaml import safe_load
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.core.engine import NetworkMonitorCore
 from woninet.exc import DatabaseConnectionFailed
+from woninet.migration import run_migrations
 from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
 from woninet.settings import get_settings
 from woninet.utilities.arguments import args
@@ -382,6 +383,13 @@ def main() -> None:
             arguments.monitor = monitor
             arguments.func(arguments)
             return
+
+        try:
+            # migrate the database
+            run_migrations(config_json_path)
+        except Exception:
+            core_logger.error("Database migration failed.")
+            raise
 
         if arguments.cli:
             core_logger.warning(
