@@ -68,3 +68,9 @@ ignore = [
     "BLE001",
     "TRY203",
 ]
+
+[tool.ruff]
+exclude = [
+    "woninet/migrations/alembic/versions/",
+]
+force-exclude = true
