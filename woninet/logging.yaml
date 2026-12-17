@@ -44,6 +44,11 @@ loggers:
     level: ERROR
     propagate: False
 
+  alembic:
+    handlers: [file, console]
+    level: INFO
+    propagate: False
+
 root:
   handlers: [console]
   level: INFO

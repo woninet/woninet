@@ -172,6 +172,22 @@ def load_logging_yaml(log_output: str | None) -> dict:
     return config
 
 
+def configure_alembic_logger(log_yaml: dict) -> None:
+    """
+    Apply the Alembic logger from logging.yaml before the migrations run.
+    Uvicorn applies the full configuration later, when the server starts.
+    """
+    logging.config.dictConfig(
+        {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "formatters": log_yaml["formatters"],
+            "handlers": log_yaml["handlers"],
+            "loggers": {"alembic": log_yaml["loggers"]["alembic"]},
+        }
+    )
+
+
 def configure_logger(arguments: Namespace) -> logging.Logger:
     """
     Initialize the core logger and adjust verbosity.
@@ -386,6 +402,7 @@ def main() -> None:
 
         try:
             # migrate the database
+            configure_alembic_logger(log_yaml)
             run_migrations(config_json_path)
         except Exception:
             core_logger.error("Database migration failed.")

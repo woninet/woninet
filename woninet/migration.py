@@ -2,8 +2,8 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from sqlalchemy import (
     DateTime,
     Float,
@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     create_engine,
     inspect,
+    text,
 )
 from sqlalchemy.engine.interfaces import ReflectedColumn
 
@@ -226,14 +227,27 @@ def run_migrations(config_path: str) -> None:
                 action = "upgrade"
 
             elif "alembic_version" in tables:
-                current_revision = MigrationContext.configure(
-                    connection
-                ).get_current_revision()
+                revisions = (
+                    connection.execute(text("SELECT version_num FROM alembic_version"))
+                    .scalars()
+                    .all()
+                )
 
-                if current_revision is None:
-                    raise RuntimeError("Alembic version table contains no revision.")
+                if len(revisions) != 1:
+                    raise RuntimeError(
+                        f"Expected one Alembic revision, found {len(revisions)}."
+                    )
 
-                if script.get_revision(current_revision) is None:
+                current_revision = revisions[0]
+
+                try:
+                    revision = script.get_revision(current_revision)
+                except CommandError as e:
+                    raise RuntimeError(
+                        f"Unknown Alembic revision: {current_revision}"
+                    ) from e
+
+                if revision is None:
                     raise RuntimeError(f"Unknown Alembic revision: {current_revision}")
 
                 action = "upgrade"
