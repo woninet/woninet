@@ -263,7 +263,7 @@ The precedence order is:
 1. `WONINET_DATABASE_URL` (`.env` file)
 2. `database.path` in `config.json`
 
-Defining the `WONINET_DATABASE_URL` variable in the `.env` file is optional. SQLite users can set `path` directly in `config.json`. (see []())
+Defining the `WONINET_DATABASE_URL` variable in the `.env` file is optional. SQLite users can set `path` directly in `config.json`.
 
 The `.env` should be kept in the project's root directory.
 
