@@ -91,6 +91,7 @@ General guidelines:
 woninet/
 ├── core/
 ├── database/
+├── migrations/
 ├── server/
 ├── utilities/
 └── main.py
