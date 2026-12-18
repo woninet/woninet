@@ -1,7 +1,5 @@
 import argparse
 
-from woninet.utilities.cli_parser import list_devices, report_stats, show_device_info
-
 
 def args() -> argparse.Namespace:
     """
@@ -22,35 +20,6 @@ configurable alert rules in real time."""
         prog="woninet",
         epilog=epilog,
     )
-
-    subparsers = parser.add_subparsers(dest="command")
-
-    device_parser = subparsers.add_parser(
-        "device", help="Fetch Device information from the database."
-    )
-    device_subparsers = device_parser.add_subparsers(dest="action", required=True)
-
-    device_list = device_subparsers.add_parser(
-        "list", description="List all devices.", help="List all devices."
-    )
-    device_list.set_defaults(func=list_devices)
-
-    device_show = device_subparsers.add_parser(
-        "show", description="Show device info for a given IP.", help="Show device info."
-    )
-    device_show.add_argument("ip", help="Device IP address")
-    device_show.set_defaults(func=show_device_info)
-
-    stats_parser = subparsers.add_parser(
-        "stats", help="Output a JSON report for the woninet statistics."
-    )
-
-    stats_parser.add_argument(
-        "--output",
-        default="stats.json",
-        help="Output path for the JSON report for the woninet statistics (default: %(default)s).",
-    )
-    stats_parser.set_defaults(func=report_stats)
 
     parser.add_argument(
         "--cli",

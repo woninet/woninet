@@ -32,7 +32,6 @@ A local network monitoring system.
 - **Alert engine.** Evaluates real-time alert rules, such as latency thresholds, against collected metrics.
 - **Threaded collectors.** Sends ICMP probes concurrently using a configurable number of worker threads.
 - **Custom SQL database (PostgreSQL, SQLite).** Persists devices, recorded metrics, alert states, and alert events.
-- **Database access from the CLI.** Accepts a positional argument for easier access to the database.
 - **Diagnostics Manager.** Preserves, Collects, and handle application's issues and send them to user to resolve.
 
 ## Requirements

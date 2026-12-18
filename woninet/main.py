@@ -394,12 +394,6 @@ def main() -> None:
 
     monitor_manager = MonitorManager()
     try:
-        if hasattr(arguments, "func"):
-            monitor_manager.start()
-            arguments.monitor = monitor
-            arguments.func(arguments)
-            return
-
         try:
             # migrate the database
             configure_alembic_logger(log_yaml)

@@ -32,41 +32,7 @@ woninet -v # DEBUG level
 woninet -vv # TRACE level
 ```
 
----
-
-# 2. Positional Arguments
-
-Positional arguments provide quick access to database information from the CLI.
-
-## List devices
-
-Display all stored devices:
-
-```shell
-woninet device list
-```
-
-## Show Device Information
-
-Display detailed information about a device by IP address,
-including its current alert state and recent alert events:
-
-```shell
-woninet device show 192.168.1.10
-```
-
-## Statistics report
-
-Saves information about devices and recent alert events into a JSON file.
-
-```shell
-woninet stats # default path is stats.json
-woninet stats --output stats.json
-```
-
----
-
-# 3. Logging
+# 2. Logging
 
 Logs can be written to a file using the `--logs` parameter.
 By default, logs are printed only to `stdout`
@@ -75,7 +41,7 @@ By default, logs are printed only to `stdout`
 woninet --logs logs.log
 ```
 
-# 4. Issues and Troubleshooting
+# 3. Issues and Troubleshooting
 
 ## Serving Woninet on Addresses Other Than Localhost
 
@@ -145,10 +111,6 @@ to a different network to ensure data integrity. You can do this using:
 ```
 
 **Note:** The `database` value can be changed from the `config.json` file. Check the `Configuration` section in `README.md`.
-
-### Accessing a Specific Database
-
-If you are using a database file other than the default, you must specify it when using positional arguments.
 
 ## Address Already in Use
 
