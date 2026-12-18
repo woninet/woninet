@@ -9,6 +9,7 @@ from icmplib import SocketAddressError, SocketPermissionError, ping
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from woninet.core.address_moves import find_address_moves
 from woninet.core.alerts import AlertEngine, AlertRule
 from woninet.core.collectors import PingCollector
 from woninet.core.diagnostic import DiagnosticManager
@@ -220,10 +221,13 @@ class NetworkMonitorCore:
                 cycle_checks: list[tuple[str, bool]] = []
 
                 if self.candidate_devices != {} and self.is_healthy():
+                    candidates = self.candidate_devices
+                    records_before = self.get_device_history()
+                    scanned: list[Device] = []
                     for result in self.ping_collector.collect(
-                        candidate_devices=self.candidate_devices,
+                        candidate_devices=candidates,
                         local_ip=self.local_ip,
-                        device_records=self.get_device_history(),
+                        device_records=records_before,
                         stop_event=self._stop_event,
                         arp_noise_limit=self.arp_noise_limit,
                         max_thread_workers=self.max_thread_workers,
@@ -238,6 +242,7 @@ class NetworkMonitorCore:
                                 ],
                             )
                             if result.device is not None:
+                                scanned.append(result.device)
                                 cycle_checks.append(
                                     (result.device.ip, result.device.reachable)
                                 )
@@ -260,6 +265,9 @@ class NetworkMonitorCore:
                             # If the tuple doesn't have enough values to unpack
                             pass
                     self.record_availability(cycle_checks, cycle_started)
+                    # An interrupted scan cannot show that an address is silent.
+                    if not self._stop_event.is_set():
+                        self.migrate_moved_devices(records_before, scanned, candidates)
                     self.clean_up_database()
                     self.check_offline_devices()
                 self._stop_event.wait(1)
@@ -273,6 +281,37 @@ class NetworkMonitorCore:
             core_logger.error(f"Unexpected error in NetworkMonitorCore: {e}")
         finally:
             self.set_status("degraded")
+
+    def migrate_moved_devices(
+        self,
+        records_before: list[Device],
+        scanned: list[Device],
+        candidates: dict[str, Device],
+    ) -> None:
+        """
+        Move records of devices that changed IP address during the last scan.
+
+        Metric, alert and availability history stays keyed by IP address.
+        """
+        found = find_address_moves(records_before, scanned, set(candidates))
+        if not found:
+            return
+
+        macs = {old_ip: mac for old_ip, _, mac in found}
+        moved = self.storage.move_devices([(old, new) for old, new, _ in found])
+        for old_ip, new_ip in moved:
+            core_logger.security(
+                f"MAC {macs[old_ip]} moved from {old_ip} to {new_ip}; record migrated"
+            )
+            # Forget a cached MAC so it is not assigned to the next device.
+            if old_ip in candidates and candidates[old_ip].mac == macs[old_ip]:
+                candidates[old_ip].mac = None
+
+        # Another device may already answer at an address that was left.
+        left = {old for old, _ in moved} - {new for _, new in moved}
+        for device in scanned:
+            if device.ip in left and device.reachable:
+                self.storage.store_device(device)
 
     def is_alive(self) -> bool:
         """
