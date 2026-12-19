@@ -120,6 +120,7 @@ class DeviceRepository:
             device.latency = row.latency
             device.last_seen = row.last_seen
             device.packet_loss = row.packet_loss
+            device.jitter = row.jitter
             return device
         return None
 
