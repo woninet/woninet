@@ -2,6 +2,19 @@
 
 This guide explains common ways to run Woninet and how to resolve common issues.
 
+## Table of Contents
+
+- [1. Running Modes](#1-running-modes)
+  - [Web Dashboard](#web-dashboard)
+  - [CLI mode (deprecated)](#cli-mode-deprecated)
+- [2. Logging](#2-logging)
+- [3. Issues and Troubleshooting](#3-issues-and-troubleshooting)
+  - [Serving Woninet on Addresses Other Than Localhost](#serving-woninet-on-addresses-other-than-localhost)
+  - [Database Migration Troubleshooting](#database-migration-troubleshooting)
+  - [ARP Noise Limit](#arp-noise-limit)
+  - [Database and Network Synchronization](#database-and-network-synchronization)
+  - [Address Already in Use](#address-already-in-use)
+
 # 1. Running Modes
 
 ## Web Dashboard
@@ -67,9 +80,48 @@ Woninet --host 192.168.10.10 \
 
 **Note:** Ensure that the certificate is valid for the hostname or IP address used to access Woninet. Self-signed certificates may trigger browser security warnings unless explicitly trusted.
 
+## Database Migration Troubleshooting
+
+Woninet automatically applies pending database migrations at startup using the `run_migrations()` function.
+
+### Database Configuration Errors
+
+Users may encounter migration errors caused by an invalid or incomplete database configuration, such as:
+
+- `Invalid database configuration`
+- `SQLite database path is missing`
+- `Database type is missing`
+- `PostgreSQL database URL is missing`
+- `Unsupported database type: {database_type}`
+
+These issues can be resolved correcting the database configuration. See [Configuration](https://github.com/woninet/woninet/tree/main#configuration) in the README for the required configuration format.
+
+### Alembic Revision Errors
+
+Woninet expects exactly one active Alembic revision in the database version table. If the database contains multiple active revisions, migration will fail with:
+
+`Expected one Alembic revision, found {len(revisions)}`
+
+This usually indicates that the database has multiple migration heads. Ensure that the migration history contains a single active head and avoid modifying the version table manually.
+
+Users may also encounter:
+
+`Unknown Alembic revision: {revision ID}`
+
+This indicates that the database references a migration revision that is not available in the installed Woninet migration scripts. This can happen when the database has been migrated manually or when its migration history is inconsistent with the installed version.
+
+### Database Schema Compatibility
+
+Starting with Woninet 3.0.0, Alembic uses the Woninet v2.3.0 database schema as its baseline.
+
+Existing databases must match this baseline schema before subsequent migrations can be applied. Databases with incompatible or unrecognized schemas are rejected with:
+
+`Unrecognized database schema. Migration aborted.`
+
+Databases using older or manually modified schemas may therefore require an appropriate upgrade or migration path before they can be used with Woninet 3.0.0.
+
 ## ARP Noise Limit
 
-<!-- The default value for the `--arp-noise-limit` parameter is 300.0 ms. -->
 Devices with latency equal to or higher than the arp_noise_limit value are considered ARP noise and
 will not be stored in the database.
 If you are on a weak or unstable network, you may want to adjust this threshold.
