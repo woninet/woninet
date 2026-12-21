@@ -49,6 +49,7 @@ TEST_CONFIG = {
         "arp_noise_limit": 50,
     },
     "target_ip_list": "192.168.1.1-100,192.168.1.110",
+    "database": {"metric_retention_days": 30, "availability_retention_days": 90},
 }
 
 diagnostics = DiagnosticManager()

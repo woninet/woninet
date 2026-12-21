@@ -30,6 +30,8 @@ def build_monitor():
         [],
         config["database"],
         config["monitoring"]["arp_noise_limit"],
+        config["database"]["metric_retention_days"],
+        config["database"]["availability_retention_days"],
         config["monitoring"]["max_workers"],
         main.get_core_logger(),
         config["alert_rules"],
@@ -250,6 +252,8 @@ def test_fallback_packet_loss_is_a_percentage(monkeypatch):
 
 
 def test_old_metrics_are_pruned(monitor):
+    # Set metric_retention_days to 30, overriding the default configuration.
+    monitor.update_configuration(None, None, None, 30, None)
     for age in (31, 1):
         monitor.storage.store_metric(
             MetricRecord(
