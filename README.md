@@ -189,7 +189,9 @@ To use a different configuration file, pass its path with the `--config` CLI fla
     },
     "database": {
         "type": "sqlite",
-        "path": "woninet.db"
+        "path": "woninet.db",
+        "metric_retention_days": 30,
+        "availability_retention_days": 90
     },
     "target_ip_list": [
         "192.168.1.1", "192.168.1.10", "192.168.1.20-30"
@@ -229,6 +231,8 @@ To use a different configuration file, pass its path with the `--config` CLI fla
 |---|---|
 | `database.type` | The database backend: `sqlite` or `postgresql`. |
 | `database.path` | The database location. For `sqlite`, this is the path to the database file. For `postgresql`, this is a connection URL (see below). |
+| `database.metric_retention_days` | Number of days to retain metric data. Data older than this period will be removed. A value of `0` disables automatic removal. |
+| `database.availability_retention_days` | Number of days to retain availability data. Data older than this period will be removed. A value of `0` disables automatic removal. |
 
 For PostgreSQL, set `type` to `postgresql` and provide the connection URL as `path`:
 
