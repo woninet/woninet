@@ -115,6 +115,39 @@
                         </div>
                     </div>
 
+                    <!-- DATABASE SETTINGS -->
+                    <div class="panel-header">
+                        <h2>Database Settings</h2>
+                    </div>
+
+                    <!-- Metric Retention Days -->
+                    <div class="setting-row">
+                        <div class="setting-info">
+                            <label for="metric_retention_days" class="setting-title">Metric Retention Days</label>
+                            <div class="setting-description">
+                                Number of days to retain metric data.
+                            </div>
+                        </div>
+                        <div class="setting-control">
+                            <input id="metric_retention_days" name="metric_retention_days" type="number" min="0" step="1" required disabled>
+                            <p class="field-error" id="metric_retention_days_error"></p>
+                        </div>
+                    </div>
+
+                    <!-- Availability Retention Days -->
+                    <div class="setting-row">
+                        <div class="setting-info">
+                            <label for="availability_retention_days" class="setting-title">Availability Retention Days</label>
+                            <div class="setting-description">
+                                Number of days to retain availability data.
+                            </div>
+                        </div>
+                        <div class="setting-control">
+                            <input id="availability_retention_days" name="availability_retention_days" type="number" min="0" step="1" required disabled>
+                            <p class="field-error" id="availability_retention_days_error"></p>
+                        </div>
+                    </div>
+
                     <div class="form-actions">
                         <button type="button" id="reset_btn" class="btn btn-secondary" disabled>Reset</button>
                         <button type="submit" id="save_btn" class="btn btn-primary" disabled>

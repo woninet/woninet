@@ -7,7 +7,9 @@ from pathlib import Path
 from woninet.utilities.validation import (
     expand_targets,
     validate_arp_noise_limit,
+    validate_availability_retention,
     validate_max_workers,
+    validate_metric_retention,
 )
 
 
@@ -16,6 +18,8 @@ def update_config_json(
     max_workers: int | None,
     arp_noise_limit: float | None,
     target_ip_list: list[str] | None,
+    metric_retention_days: int | None = None,
+    availability_retention_days: int | None = None,
 ) -> None:
     """
     Validate the supplied values, then atomically update the configuration file.
@@ -28,6 +32,10 @@ def update_config_json(
             leave the current value unchanged.
         target_ip_list (list[str] | None): Target IP addresses to scan, `[]` to
             stop scanning, or `None` to leave the current value unchanged.
+        metric_retention_days (int | None): Number of days to retain metric data, or
+            `None` to leave the current value unchanged.
+        availability_retention_days (int | None): Number of days to retain availability data, or
+            `None` to leave the current value unchanged.
 
     Raises:
         ValueError: If a value is invalid. The file is then left untouched.
@@ -45,6 +53,14 @@ def update_config_json(
     if target_ip_list is not None:
         expand_targets(target_ip_list)
         config_file["target_ip_list"] = target_ip_list
+    if metric_retention_days is not None:
+        config_file["database"]["metric_retention_days"] = validate_metric_retention(
+            metric_retention_days
+        )
+    if availability_retention_days is not None:
+        config_file["database"]["availability_retention_days"] = (
+            validate_availability_retention(availability_retention_days)
+        )
 
     # Write a temporary file first so a crash cannot leave half a configuration.
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")

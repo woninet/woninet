@@ -26,6 +26,26 @@ def validate_arp_noise_limit(value) -> float:
     return limit
 
 
+def validate_metric_retention(value) -> int:
+    """Return the metric retention days as a non-negative integer."""
+    if value is None:
+        return 0
+    value = int(value)
+    if not isinstance(value, int) or value < 0:
+        raise ValueError("metric_retention_days must be a non-negative integer.")
+    return value
+
+
+def validate_availability_retention(value) -> int:
+    """Return the availability retention days as a non-negative integer."""
+    if value is None:
+        return 0
+    value = int(value)
+    if not isinstance(value, int) or value < 0:
+        raise ValueError("availability_retention_days must be a non-negative integer.")
+    return value
+
+
 def expand_targets(entries: list[str]) -> list[str]:
     """
     Expand IPv4 addresses and last-octet ranges into unique addresses.

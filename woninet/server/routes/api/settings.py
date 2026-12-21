@@ -27,6 +27,10 @@ def settings(monitor=Depends(require_configurable_monitor)):
                 "arp_noise_limit": data["monitoring"]["arp_noise_limit"],
                 "max_workers": data["monitoring"]["max_workers"],
                 "target_ip_list": data["target_ip_list"],
+                "metric_retention_days": data["database"]["metric_retention_days"],
+                "availability_retention_days": data["database"][
+                    "availability_retention_days"
+                ],
             }
         },
         status_code=status.HTTP_200_OK,
@@ -41,6 +45,8 @@ def update_settings(
         None, ge=0, le=MAX_ARP_NOISE_LIMIT, allow_inf_nan=False
     ),
     target_ip_list: str | None = Form(None, max_length=4096),
+    metric_retention_days: int | None = Form(None, ge=0),
+    availability_retention_days: int | None = Form(None, ge=0),
     fields: set[str] = Depends(submitted_fields),
     monitor=Depends(require_configurable_monitor),
 ):
@@ -59,6 +65,8 @@ def update_settings(
         max_workers=max_workers,
         arp_noise_limit=arp_noise_limit,
         target_ip_list=targets,
+        metric_retention_days=metric_retention_days,
+        availability_retention_days=availability_retention_days,
     )
     if not monitor.is_healthy():
         request.app.state.monitor_manager.restart()

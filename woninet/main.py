@@ -97,6 +97,12 @@ class MonitorManager:
                 target_ip=configuration["target_ip_list"],
                 database_config=configuration["database"],
                 arp_noise_limit=configuration["monitoring"]["arp_noise_limit"],
+                metric_retention_days=configuration["database"].get(
+                    "metric_retention_days", None
+                ),
+                availability_retention_days=configuration["database"].get(
+                    "availability_retention_days", None
+                ),
                 max_thread_workers=configuration["monitoring"]["max_workers"],
                 logger=logger,
                 alert_rules=configuration["alert_rules"],
@@ -213,6 +219,8 @@ def create_monitor(
     target_ip: str,
     database_config: dict[str, str],
     arp_noise_limit: float,
+    metric_retention_days: int,
+    availability_retention_days: int,
     max_thread_workers: int,
     logger: logging.Logger,
     alert_rules: dict,
@@ -227,6 +235,8 @@ def create_monitor(
         target_ip (str): A single or range of user-provided IP addresses to scan.
         database_config (dict[str, str]): The database configuration, including the database type and path.
         arp_noise_limit (float): Threshold above which ARP fluctuations are treated as noise.
+        metric_retention_days (int): Number of days to retain metric data.
+        availability_retention_days (int): Number of days to retain availability data.
         max_thread_workers (int): The concurrency limit for the
             `ThreadPoolExecutor` handling ICMP probes
         logger (Logger): Logger used for recording logs
@@ -247,6 +257,8 @@ def create_monitor(
             local_ip=local_ip,
             target_ip=target_ip,
             arp_noise_limit=arp_noise_limit,
+            metric_retention_days=metric_retention_days,
+            availability_retention_days=availability_retention_days,
             database_config=database_config,
             max_thread_workers=max_thread_workers,
             alert_rules=alert_rules,
