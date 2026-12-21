@@ -19,7 +19,9 @@ def create_config_json(config_json_path: str) -> None:
         },
         "database": {
             "type": "sqlite",
-            "path": "woninet.db"
+            "path": "woninet.db",
+            "metric_retention_days": 0,
+            "availability_retention_days": 0
         },
         "target_ip_list": [],
         "alert_rules":[

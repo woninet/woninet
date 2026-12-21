@@ -184,7 +184,9 @@ This route accepts two methods: `GET` for retrieving settings, and `POST` for up
     "max_workers": 16,
     "target_ip_list": [
       "192.168.138.90-110"
-    ]
+    ],
+    "metric_retention_days": 30,
+    "availability_retention_days": 90
   }
 }
 ```

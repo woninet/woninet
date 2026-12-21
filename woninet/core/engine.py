@@ -23,7 +23,9 @@ from woninet.utilities.update_configuration import update_config_json
 from woninet.utilities.validation import (
     expand_targets,
     validate_arp_noise_limit,
+    validate_availability_retention,
     validate_max_workers,
+    validate_metric_retention,
 )
 
 core_logger = logging.getLogger("core")
@@ -66,6 +68,8 @@ class NetworkMonitorCore:
         local_ip: str,
         target_ip: str,
         arp_noise_limit: float,
+        metric_retention_days: int,
+        availability_retention_days: int,
         database_config: dict[str, str],
         max_thread_workers: int,
         alert_rules: dict,
@@ -80,6 +84,9 @@ class NetworkMonitorCore:
             target_ip (str): User-provided IP address or range to scan.
             arp_noise_limit (float): Threshold in milliseconds above which ARP
                 fluctuations are treated as noise.
+            metric_retention_days (int): Number of days to retain metric data.
+            availability_retention_days (int): Number of days to retain availability
+                data.
             database_config (dict[str, str]): The database configuration, including the
                 database type and path.
             max_thread_workers (int): Maximum number of thread workers used to send ICMP pings.
@@ -93,8 +100,8 @@ class NetworkMonitorCore:
         self._stop_event: threading.Event = threading.Event()
         self._start_uptime = datetime.now()
         self._status: Literal["healthy", "degraded"] = "healthy"
-        self.availability_retention_days: int = 90
-        self.metric_retention_days: int = 30
+        self.metric_retention_days: int = metric_retention_days
+        self.availability_retention_days: int = availability_retention_days
         self._last_prune: date | None = None
         self._last_offline_check: datetime | None = None
         self.diagnostics = diagnostics
@@ -138,6 +145,12 @@ class NetworkMonitorCore:
             # Prevent TypeError between `str` and `int` or `float` by Updating values
             self.max_thread_workers = validate_max_workers(max_thread_workers)
             self.arp_noise_limit = validate_arp_noise_limit(arp_noise_limit)
+            self.metric_retention_days = validate_metric_retention(
+                metric_retention_days
+            )
+            self.availability_retention_days = validate_availability_retention(
+                availability_retention_days
+            )
         except (TypeError, ValueError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
@@ -448,14 +461,18 @@ class NetworkMonitorCore:
         Delete counters and metrics older than their retention periods, at most
         once per day.
         """
+        if self.availability_retention_days == 0 and self.metric_retention_days == 0:
+            return
         today = date.today()
         if self._last_prune == today:
             return
         self._last_prune = today
-        cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
-        self.storage.delete_old_availability(cutoff=cutoff)
-        metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
-        self.storage.delete_old_metrics(cutoff=metric_cutoff)
+        if self.availability_retention_days != 0:
+            cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
+            self.storage.delete_old_availability(cutoff=cutoff)
+        if self.metric_retention_days != 0:
+            metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
+            self.storage.delete_old_metrics(cutoff=metric_cutoff)
 
     def delete_stale_devices(self) -> None:
         """
@@ -664,6 +681,8 @@ class NetworkMonitorCore:
         max_workers: int | None,
         arp_noise_limit: float | None,
         target_ip_list: list[str] | None,
+        metric_retention_days: int | None = None,
+        availability_retention_days: int | None = None,
     ) -> None:
         """
         Update and persist the supplied configuration values.
@@ -678,9 +697,18 @@ class NetworkMonitorCore:
                 leave the current value unchanged.
             target_ip_list (list[str] | None): Target IP addresses to scan, or `None`
                 to leave the current value unchanged.
+            metric_retention_days (int | None): Number of days to retain metric data, or `None`
+                to leave the current value unchanged.
+            availability_retention_days (int | None): Number of days to retain availability data, or
+                `None` to leave the current value unchanged.
         """
         update_config_json(
-            self.config_file_path, max_workers, arp_noise_limit, target_ip_list
+            self.config_file_path,
+            max_workers,
+            arp_noise_limit,
+            target_ip_list,
+            metric_retention_days,
+            availability_retention_days,
         )
         if not self.is_healthy():
             # The caller restarts the monitor to load the repaired file.
@@ -690,6 +718,10 @@ class NetworkMonitorCore:
             self.max_thread_workers = int(max_workers)
         if arp_noise_limit is not None:
             self.arp_noise_limit = float(arp_noise_limit)
+        if metric_retention_days is not None:
+            self.metric_retention_days = int(metric_retention_days)
+        if availability_retention_days is not None:
+            self.availability_retention_days = int(availability_retention_days)
 
         if target_ip_list is not None:
             self.candidate_devices = self.enumerate_candidate_devices(target_ip_list)

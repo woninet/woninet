@@ -6,8 +6,10 @@
 const TARGET_FIELD = "target_ip_list";
 
 const INT_RULES = {
-    max_workers:     { min: 1, label: "Max Workers" },
-    arp_noise_limit: { min: 0, label: "ARP Noise Limit" },
+    max_workers:                 { min: 1, label: "Max Workers" },
+    arp_noise_limit:             { min: 0, label: "ARP Noise Limit" },
+    metric_retention_days:       { min: 0, label: "Metric Retention Days" },
+    availability_retention_days: { min: 0, label: "Availability Retention Days" },
 };
 
 // ---------------------------------------------------------------------------
