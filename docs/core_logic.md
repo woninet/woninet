@@ -13,9 +13,13 @@ It does this by:
 - Connecting to `8.8.8.8:80` (no data is sent)
 - Reading the local address assigned to that connection
 
-If the network is unreachable, Python raises a network error and the script terminates early.
+This address is only a fallback. It is shown on the dashboard and used to skip the machine
+itself, but it is **not** used as the source of probes. By default, the operating system
+chooses the source address from its routing table, so targets behind other interfaces are
+reachable. To send probes from a specific local address, set a `source` for a group of
+targets (see `networks` in the [README](../README.md#networks)).
 
-This ensures the monitor only proceeds when the system has an active interface.
+If there is no default route, a warning is logged and monitoring continues.
 
 ## 2. Initializing the Monitoring Core
 
@@ -23,7 +27,7 @@ An instance of `NetworkMonitorCore` is created using `MonitorManager`, either by
 
 The core receives:
 
-- The source IP address
+- The default route address (may be `None`)
 - Initial settings (intervals, alert rule)
 - The full state containers (devices, history, alerts)
 - The arp_noise_limit, and max_thread_workers parameter, which will be passed to PingCollector instance.
@@ -52,6 +56,16 @@ as single addresses or last-octet ranges (IPv6 is not accepted). For example:
 ```
 
 An empty list indicates that no scan cycle will run.
+
+Targets can also be grouped into `networks`, each with its own `source` address and scan
+`interval`. `validate_networks()` checks both settings together: an address may belong to
+one network only, and the total is still limited to 1024 addresses. The plain
+`target_ip_list` becomes a network named `default`, which has no fixed source and is scanned
+in every cycle.
+
+Every cycle, the monitor scans only the networks that are due. A network is due again after
+its `interval` seconds. Addresses that belong to the machine itself (loopback addresses
+and the addresses of its interfaces) are never probed.
 
 Enumeration only constructs the list of potential devices and does not
 determine whether devices exist or respond.

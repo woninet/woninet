@@ -14,9 +14,13 @@ It does this by:
 - Connecting to `8.8.8.8:80` (no data is sent)
 - Reading the local address assigned to that connection
 
-If the network is unreachable, Python raises a network error and the script terminates early.
+This address is only a fallback. It is shown on the dashboard and used to skip the machine
+itself, but it is **not** used as the source of probes. By default, the operating system
+chooses the source address from its routing table, so targets behind other interfaces are
+reachable. To send probes from a specific local address, set a `source` for a group of
+targets (see `networks` in the [README](../README.md#networks)).
 
-This ensures the monitor only proceeds when the system has an active interface.
+If there is no default route, a warning is logged and monitoring continues.
 
 ## 2. Initializing the Web Application
 

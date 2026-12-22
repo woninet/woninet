@@ -196,6 +196,14 @@ To use a different configuration file, pass its path with the `--config` CLI fla
     "target_ip_list": [
         "192.168.1.1", "192.168.1.10", "192.168.1.20-30"
     ],
+    "networks": [
+        {
+            "name": "office",
+            "targets": ["10.0.1.1-50"],
+            "source": "10.0.1.5",
+            "interval": 30
+        }
+    ],
     "alert_rules": [
         {
             "metric": "latency",
@@ -275,6 +283,19 @@ The `.env` should be kept in the project's root directory.
 | Key | Description |
 |---|---|
 | `target_ip_list` | A single address, a list of addresses, or a range (for example `192.168.1.1-100`) to scan. An empty list indicates that no scan cycle will run. Monitoring is currently limited to a /24 subnet (see [Known Issues](#known-issues)). |
+
+#### Networks
+
+By default, probes are sent from the address that the operating system chooses from its routing table, and every target is scanned in every cycle. Use `networks` to choose the source address or the scan interval for a group of targets. The setting is optional and is edited in `config.json` only.
+
+| Key | Description |
+|---|---|
+| `name` | A unique name of up to 64 characters. The name `default` is used by `target_ip_list`. |
+| `targets` | A list of addresses or ranges, in the same format as `target_ip_list`. |
+| `source` | Optional. A local IPv4 address to send probes from. Without it, the operating system chooses. Woninet reports an error at startup if the address does not belong to this machine. |
+| `interval` | Optional. Minimum seconds between two scans of this network, from `0` to `3600`. The default `0` scans it in every cycle. |
+
+An address can be in `target_ip_list` or in one network, but not in both, and the total is limited to 1024 addresses. The addresses of the machine itself, including loopback addresses, are never probed.
 
 #### Alert rules
 

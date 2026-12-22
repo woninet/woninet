@@ -5,11 +5,11 @@ import tempfile
 from pathlib import Path
 
 from woninet.utilities.validation import (
-    expand_targets,
     validate_arp_noise_limit,
     validate_availability_retention,
     validate_max_workers,
     validate_metric_retention,
+    validate_networks,
 )
 
 
@@ -51,7 +51,7 @@ def update_config_json(
             arp_noise_limit
         )
     if target_ip_list is not None:
-        expand_targets(target_ip_list)
+        validate_networks(config_file.get("networks"), target_ip_list)
         config_file["target_ip_list"] = target_ip_list
     if metric_retention_days is not None:
         config_file["database"]["metric_retention_days"] = validate_metric_retention(

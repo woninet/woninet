@@ -12,6 +12,7 @@
     "target_ip_list": [
         "192.168.1.1-100"
     ],
+    "networks": [],
     "alert_rules":[
         {
             "metric": "latency",

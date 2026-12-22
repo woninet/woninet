@@ -24,6 +24,7 @@ def create_config_json(config_json_path: str) -> None:
             "availability_retention_days": 0
         },
         "target_ip_list": [],
+        "networks": [],
         "alert_rules":[
             {
                 "metric": "latency",

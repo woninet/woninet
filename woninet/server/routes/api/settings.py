@@ -6,7 +6,7 @@ from woninet.utilities.validation import (
     MAX_ARP_NOISE_LIMIT,
     MAX_WORKERS,
     MIN_WORKERS,
-    expand_targets,
+    validate_networks,
 )
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -55,7 +55,7 @@ def update_settings(
         entries = (target_ip_list or "").split(",")
         targets = [entry.strip() for entry in entries if entry.strip()]
         try:
-            expand_targets(targets)
+            validate_networks(monitor.load_config_json().get("networks"), targets)
         except (ValueError, TypeError) as e:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)

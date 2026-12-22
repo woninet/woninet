@@ -4,10 +4,16 @@ import math
 import re
 from ipaddress import IPv4Address
 
+from woninet.core.models import Network
+
 MAX_TARGETS = 1024
 MIN_WORKERS = 1
 MAX_WORKERS = 64
 MAX_ARP_NOISE_LIMIT = 10_000.0
+MAX_INTERVAL = 3600.0  # Devices unseen for an hour are marked offline.
+MAX_NETWORK_NAME_LENGTH = 64
+DEFAULT_NETWORK_NAME = "default"
+NETWORK_KEYS = {"name", "targets", "source", "interval"}
 
 
 def validate_max_workers(value) -> int:
@@ -86,3 +92,99 @@ def expand_targets(entries: list[str]) -> list[str]:
             raise ValueError(f"At most {MAX_TARGETS} targets are allowed.")
 
     return list(addresses)
+
+
+def validate_interval(value) -> float:
+    """Return a scan interval in seconds, where 0 means every cycle."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError("interval must be a number.")
+    interval = float(value)
+    if not math.isfinite(interval) or not 0 <= interval <= MAX_INTERVAL:
+        raise ValueError(f"interval must be 0-{MAX_INTERVAL:.0f} seconds.")
+    return interval
+
+
+def validate_source(value) -> str:
+    """Return a usable IPv4 source address."""
+    if not isinstance(value, str):
+        raise TypeError("source must be a string.")
+    try:
+        address = IPv4Address(value.strip())
+    except ValueError:
+        raise ValueError(f"Invalid source address: {value[:60]!r}")
+    if address.is_multicast or address.is_unspecified or address.is_reserved:
+        raise ValueError(f"Address cannot be used as a source: {address}")
+    return str(address)
+
+
+def validate_networks(
+    networks: list[dict] | None, target_ip_list: list[str] | None = None
+) -> list[Network]:
+    """
+    Validate `networks` together with the plain `target_ip_list`.
+
+    A non-empty `target_ip_list` becomes a network named `default` that has no
+    source address and no interval. An address may belong to one network only,
+    so that it always has a single source and a single schedule.
+
+    Raises:
+        ValueError: If a value is invalid, a name or address is repeated, or
+            there are too many targets.
+        TypeError: If a value has the wrong type.
+    """
+    if networks is None:
+        networks = []
+    if not isinstance(networks, list):
+        raise TypeError("networks must be a list.")
+
+    result: list[Network] = []
+    names: set[str] = set()
+    owners: dict[str, str] = {}
+
+    def add(name: str, targets, source, interval) -> None:
+        if name in names:
+            raise ValueError(f"Network name is used twice: {name[:60]!r}")
+        if not isinstance(targets, list):
+            raise TypeError(f"Network {name[:60]!r} needs a list of targets.")
+        addresses = expand_targets(targets)
+        if not addresses:
+            raise ValueError(f"Network {name[:60]!r} has no targets.")
+        for address in addresses:
+            if address in owners:
+                raise ValueError(
+                    f"Address {address} is in networks "
+                    f"{owners[address][:60]!r} and {name[:60]!r}."
+                )
+            owners[address] = name
+        if len(owners) > MAX_TARGETS:
+            raise ValueError(f"At most {MAX_TARGETS} targets are allowed.")
+        names.add(name)
+        result.append(
+            Network(
+                name=name,
+                targets=tuple(addresses),
+                source=None if source is None else validate_source(source),
+                interval=0.0 if interval is None else validate_interval(interval),
+            )
+        )
+
+    if target_ip_list:
+        add(DEFAULT_NETWORK_NAME, target_ip_list, None, None)
+
+    for entry in networks:
+        if not isinstance(entry, dict):
+            raise TypeError("Every network must be an object.")
+        unknown = set(entry) - NETWORK_KEYS
+        if unknown:
+            raise ValueError(f"Unknown network setting: {sorted(map(str, unknown))}")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Every network needs a name.")
+        name = name.strip()
+        if len(name) > MAX_NETWORK_NAME_LENGTH:
+            raise ValueError(
+                f"Network names are limited to {MAX_NETWORK_NAME_LENGTH} characters."
+            )
+        add(name, entry.get("targets"), entry.get("source"), entry.get("interval"))
+
+    return result
