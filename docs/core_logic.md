@@ -57,11 +57,12 @@ as single addresses or last-octet ranges (IPv6 is not accepted). For example:
 
 An empty list indicates that no scan cycle will run.
 
-Targets can also be grouped into `networks`, each with its own `source` address and scan
-`interval`. `validate_networks()` checks both settings together: an address may belong to
-one network only, and the total is still limited to 1024 addresses. The plain
-`target_ip_list` becomes a network named `default`, which has no fixed source and is scanned
-in every cycle.
+Targets are grouped into `networks`, each with its own `source` address and scan
+`interval`. `validate_networks()` checks the whole setting: an address may belong to one
+network only, there can be at most 64 networks, and the total is still limited to 1024
+addresses. A network may have no targets, in which case it scans nothing. A file from an
+earlier version that has `target_ip_list` is converted to a network named `default` when
+the application starts, with a backup of the old file.
 
 Every cycle, the monitor scans only the networks that are due. A network is due again after
 its `interval` seconds. Addresses that belong to the machine itself (loopback addresses

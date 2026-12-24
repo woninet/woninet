@@ -19,6 +19,7 @@ from woninet.core.storage import StorageEngine
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import AlertEventTable
 from woninet.exc import PingUtilityNotFound
+from woninet.utilities.config_file import convert_legacy_targets
 from woninet.utilities.detect_gateway import get_default_gateway
 from woninet.utilities.local_addresses import find_local_addresses
 from woninet.utilities.update_configuration import update_config_json
@@ -71,7 +72,7 @@ class NetworkMonitorCore:
     def __init__(
         self,
         local_ip: str | None,
-        target_ip: list[str],
+        networks: list[dict] | None,
         arp_noise_limit: float,
         metric_retention_days: int,
         availability_retention_days: int,
@@ -80,7 +81,6 @@ class NetworkMonitorCore:
         alert_rules: dict,
         config_file_path: str,
         diagnostics: DiagnosticManager,
-        networks: list[dict] | None = None,
     ) -> None:
         """
         Initialize the monitor core and prepare the persistence layer.
@@ -88,7 +88,8 @@ class NetworkMonitorCore:
         Args:
             local_ip (str | None): Address found by the default route lookup, or
                 `None` if there is no default route. It is never used as a source.
-            target_ip (list[str]): User-provided IP addresses or ranges to scan.
+            networks (list[dict] | None): The `networks` setting from config.json:
+                groups of targets with their own source address and scan interval.
             arp_noise_limit (float): Threshold in milliseconds above which ARP
                 fluctuations are treated as noise.
             metric_retention_days (int): Number of days to retain metric data.
@@ -101,8 +102,6 @@ class NetworkMonitorCore:
             config_file_path (str): Path to the config file to load.
             diagnostics (DiagnosticManager): Instance of DiagnosticManager to collect application's
                 issues.
-            networks (list[dict] | None): The `networks` setting from config.json:
-                groups of targets with their own source address and scan interval.
         """
         self._running: bool = False
         self._thread: threading.Thread | None = None
@@ -176,14 +175,13 @@ class NetworkMonitorCore:
             return
 
         try:
-            self._validate_config_file_target_ip_type()
-            self.candidate_devices = self.enumerate_candidate_devices(target_ip)
+            self.candidate_devices = self.enumerate_candidate_devices()
             self._check_network_sources()
-        except Exception:
+        except Exception as e:
             self.diagnostics.add_issue(
                 component="monitor_core",
                 code="IP_ENUMERATION_FAILED",
-                message="Enumerating target IP address failed",
+                message=f"Enumerating target IP address failed. {e}",
             )
             self.set_status("degraded")
             return
@@ -657,34 +655,29 @@ class NetworkMonitorCore:
             if isinstance(metric, MetricRecord) and metric.value is not None:
                 self.storage.store_metric(metric=metric)
 
-    def enumerate_candidate_devices(
-        self, target_ip_list: list[str] | None
-    ) -> dict[str, Device]:
+    def enumerate_candidate_devices(self) -> dict[str, Device]:
         """
-        Build the networks from `target_ip_list` and the `networks` setting, and
-        create a candidate device for every address in them.
+        Build the networks from the `networks` setting, and create a
+        candidate device for every address in them.
 
-        A non-empty `target_ip_list` becomes the network `default`, which has no
-        fixed source address and is scanned in every cycle. An empty list
-        and no `networks` indicate no enumeration.
-
-        Args:
-            target_ip_list (list[str]|None): Target IP addresses or ranges.
+        This also rebuilds `networks`, `target_sources` and the scan schedule,
+        so every network is due in the next cycle. A network without targets
+        is valid and adds no device, and no networks indicate no enumeration.
 
         Returns:
-            dict[str,Device]: Candidate devices.
+            dict[str,Device]: Candidate devices, keyed by IP address.
 
         Raises:
-            ValueError: If the targets or networks are not valid.
-            TypeError: If the targets or networks are not valid.
+            ValueError: If a network or its targets are not valid.
+            TypeError: If the networks setting has the wrong type.
         """
         try:
-            networks = validate_networks(self._networks_config, target_ip_list)
+            networks = validate_networks(self._networks_config)
         except (ValueError, TypeError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
                 code="INVALID_IP_ADDRESS",
-                message=f"Invalid `target_ip_list` or `networks` in `config.json`. {e}",
+                message=f"Invalid `networks` in `config.json`. {e}",
             )
             raise
         self.target_sources = {
@@ -718,42 +711,66 @@ class NetworkMonitorCore:
                     due[ip] = self.candidate_devices[ip]
         return due
 
+    @staticmethod
+    def find_unavailable_source(networks: list[Network]) -> str | None:
+        """
+        Find a source address that does not belong to this machine.
+
+        Args:
+            networks (list[Network]): Networks to check.
+
+        Returns:
+            str | None: A message naming the first network whose source address
+            is not an address of this machine, or `None` if all of them are.
+        """
+        for network in networks:
+            if network.source and not find_local_addresses([network.source]):
+                return (
+                    f"Source {network.source} of network {network.name!r} is not "
+                    "an address of this machine."
+                )
+        return None
+
     def _check_network_sources(self) -> None:
         """
         Make sure every configured source address belongs to this machine.
 
+        Must run after `enumerate_candidate_devices`, which builds `self.networks`.
+
         Raises:
-            ValueError: If a source address is not assigned to this machine.
+            ValueError: If a source address is not assigned to this machine. The
+                problem is also added to the diagnostics.
         """
-        for network in self.networks:
-            if network.source and not find_local_addresses([network.source]):
-                message = (
-                    f"Source {network.source} of network {network.name!r} is not "
-                    "an address of this machine."
-                )
-                self.diagnostics.add_issue(
-                    component="network_source",
-                    code="NETWORK_SOURCE_UNAVAILABLE",
-                    message=message,
-                )
-                raise ValueError(message)
+        message = self.find_unavailable_source(self.networks)
+        if message:
+            self.diagnostics.add_issue(
+                component="network_source",
+                code="NETWORK_SOURCE_UNAVAILABLE",
+                message=message,
+            )
+            raise ValueError(message)
 
     def load_config_json(self) -> dict:
         """
         Load the application's JSON configuration file.
+
+        A file that still has `target_ip_list` is converted to `networks` in
+        the returned data only. The file itself is upgraded, with a backup,
+        when the application starts.
 
         Returns:
             dict: Parsed configuration data.
         """
         with open(self.config_file_path) as file:
             config = json.load(file)
+        convert_legacy_targets(config)
         return config
 
     def update_configuration(
         self,
         max_workers: int | None,
         arp_noise_limit: float | None,
-        target_ip_list: list[str] | None,
+        networks: list[dict] | None,
         metric_retention_days: int | None = None,
         availability_retention_days: int | None = None,
     ) -> None:
@@ -762,24 +779,39 @@ class NetworkMonitorCore:
 
         Values set to `None` are left unchanged. After updating the JSON
         configuration file, update the corresponding runtime attributes.
+        Nothing is saved if a value is invalid.
 
         Args:
             max_workers (int | None): Maximum number of worker threads, or
                 `None` to leave the current value unchanged.
             arp_noise_limit (float | None): ARP noise limit, or `None` to
                 leave the current value unchanged.
-            target_ip_list (list[str] | None): Target IP addresses to scan, or `None`
-                to leave the current value unchanged.
+            networks (list[dict] | None): The complete list of networks, which
+                replaces the current one, `[]` to stop scanning, or `None` to leave
+                the current value unchanged. The monitor starts using it in the
+                next cycle.
             metric_retention_days (int | None): Number of days to retain metric data, or `None`
                 to leave the current value unchanged.
             availability_retention_days (int | None): Number of days to retain availability data, or
                 `None` to leave the current value unchanged.
+
+        Raises:
+            ValueError: If a value is invalid, or a source address does not
+                belong to this machine.
+            TypeError: If a value has the wrong type.
         """
+        if networks is not None:
+            # Reject an unusable source now. Saving it would stop the monitor at
+            # the next start.
+            message = self.find_unavailable_source(validate_networks(networks))
+            if message:
+                raise ValueError(message)
+
         update_config_json(
             self.config_file_path,
             max_workers,
             arp_noise_limit,
-            target_ip_list,
+            networks,
             metric_retention_days,
             availability_retention_days,
         )
@@ -796,19 +828,9 @@ class NetworkMonitorCore:
         if availability_retention_days is not None:
             self.availability_retention_days = int(availability_retention_days)
 
-        if target_ip_list is not None:
-            self.candidate_devices = self.enumerate_candidate_devices(target_ip_list)
-
-    def _validate_config_file_target_ip_type(self) -> None:
-        """
-        Ensures the type of the `target_ip_list` key in the
-        configuration file, is a list.
-        """
-        config = self.load_config_json()
-
-        if type(config["target_ip_list"]) is not list:
-            target_ips = config["target_ip_list"].split(",")
-            self.update_configuration(None, None, target_ips)
+        if networks is not None:
+            self._networks_config = self.load_config_json().get("networks")
+            self.candidate_devices = self.enumerate_candidate_devices()
 
     def uptime(self) -> int:
         """

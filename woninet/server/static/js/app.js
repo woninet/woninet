@@ -145,8 +145,8 @@ async function loadDevices() {
         renderDevices(data);
 
         // Ignore responses without the flag (e.g. API errors).
-        if (typeof data.is_target_ip_list_empty === "boolean")
-            updateTargetNotification(data.is_target_ip_list_empty);
+        if (typeof data.is_targets_empty === "boolean")
+            updateTargetNotification(data.is_targets_empty);
 
         const gatewayEl = document.getElementById("gateway");
         if (gatewayEl) gatewayEl.textContent = data.gateway || "—";

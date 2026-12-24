@@ -94,7 +94,7 @@ class MonitorManager:
             configuration = load_config_json(self.config_path)
             monitor = create_monitor(
                 local_ip=detect_local_ip(logger=logger),
-                target_ip=configuration["target_ip_list"],
+                networks=configuration.get("networks"),
                 database_config=configuration["database"],
                 arp_noise_limit=configuration["monitoring"]["arp_noise_limit"],
                 metric_retention_days=configuration["database"].get(
@@ -108,7 +108,6 @@ class MonitorManager:
                 alert_rules=configuration["alert_rules"],
                 config_file_path=self.config_path,
                 diagnostics=self.diagnostics,
-                networks=configuration.get("networks"),
             )
             monitor.start()
 
@@ -220,7 +219,7 @@ def configure_logger(arguments: Namespace) -> logging.Logger:
 
 def create_monitor(
     local_ip: str | None,
-    target_ip: list[str],
+    networks: list[dict] | None,
     database_config: dict[str, str],
     arp_noise_limit: float,
     metric_retention_days: int,
@@ -230,14 +229,13 @@ def create_monitor(
     alert_rules: dict,
     config_file_path: str,
     diagnostics: DiagnosticManager,
-    networks: list[dict] | None = None,
 ) -> NetworkMonitorCore:
     """
     Create an instance of NetworkMonitorCore.
 
     Args:
         local_ip (str | None): Address found by the default route lookup, or `None`.
-        target_ip (list[str]): User-provided IP addresses or ranges to scan.
+        networks (list[dict] | None): The `networks` setting from config.json.
         database_config (dict[str, str]): The database configuration, including the database type and path.
         arp_noise_limit (float): Threshold above which ARP fluctuations are treated as noise.
         metric_retention_days (int): Number of days to retain metric data.
@@ -249,7 +247,6 @@ def create_monitor(
         config_file_path (str): Path to the config file to load.
         diagnostics (DiagnosticManager): Instance of DiagnosticManager to collect application's
             issues.
-        networks (list[dict] | None): The `networks` setting from config.json.
 
     Returns:
         NetworkMonitorCore: Instance of NetworkMonitorCore.
@@ -261,7 +258,7 @@ def create_monitor(
         logger.trace(f"Max thread workers for scanning set to {max_thread_workers}.")
         monitor = NetworkMonitorCore(
             local_ip=local_ip,
-            target_ip=target_ip,
+            networks=networks,
             arp_noise_limit=arp_noise_limit,
             metric_retention_days=metric_retention_days,
             availability_retention_days=availability_retention_days,
@@ -270,7 +267,6 @@ def create_monitor(
             alert_rules=alert_rules,
             config_file_path=config_file_path,
             diagnostics=diagnostics,
-            networks=networks,
         )
     return monitor
 

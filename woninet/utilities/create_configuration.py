@@ -9,7 +9,8 @@ def create_config_json(config_json_path: str) -> None:
         config_json_path: Path where the configuration JSON will be written.
 
     The function writes a default configuration template containing monitoring
-    settings, database file name, target IP list, and alert rules.
+    settings, the database settings, a `default` network without targets (so
+    nothing is scanned until targets are added), and alert rules.
     """
     # fmt: off
     template = {
@@ -23,8 +24,12 @@ def create_config_json(config_json_path: str) -> None:
             "metric_retention_days": 0,
             "availability_retention_days": 0
         },
-        "target_ip_list": [],
-        "networks": [],
+        "networks": [
+            {
+                "name": "default",
+                "targets": []
+            }
+        ],
         "alert_rules":[
             {
                 "metric": "latency",

@@ -179,6 +179,17 @@ The `/api/settings` route calls `monitor.load_config_json()` which returns the p
 
 This route accepts two methods: `GET` for retrieving settings, and `POST` for updating settings.
 
+`networks` is the complete list of networks. Targets are returned as they were saved, so
+ranges are not expanded, and every network has all four keys (`name`, `targets`, `source`
+and `interval`).
+
+`POST` takes form fields, and every field is optional. A field that is left out keeps its
+current value. The `networks` field is a JSON text with the complete list, which replaces the
+saved one (`[]` removes all networks). The whole request is validated before anything is
+saved. If a value is invalid, for example two networks share an address or a `source` is not
+an address of this machine, the response is `422` with a `detail` message and the
+configuration file is not changed.
+
 **Example Response:**
 
 ```json
@@ -186,8 +197,13 @@ This route accepts two methods: `GET` for retrieving settings, and `POST` for up
   "settings": {
     "arp_noise_limit": 0,
     "max_workers": 16,
-    "target_ip_list": [
-      "192.168.138.90-110"
+    "networks": [
+      {
+        "name": "default",
+        "targets": ["192.168.138.90-110"],
+        "source": null,
+        "interval": 0
+      }
     ],
     "metric_retention_days": 30,
     "availability_retention_days": 90

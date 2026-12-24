@@ -5,6 +5,7 @@ skipping this machine's own addresses. No packet is sent: probes are stubbed.
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from icmplib import SocketPermissionError
@@ -17,9 +18,19 @@ from woninet.utilities import local_addresses
 from woninet.utilities import ping as ping_module
 from woninet.utilities.create_configuration import create_config_json
 from woninet.utilities.update_configuration import update_config_json
-from woninet.utilities.validation import MAX_TARGETS, validate_networks
+from woninet.utilities.validation import (
+    MAX_TARGETS,
+    normalize_networks,
+    parse_targets,
+    validate_networks,
+)
 
 OFFICE = {"name": "office", "targets": ["192.0.2.10-12"], "source": "127.0.0.1"}
+
+
+def default_network(*targets):
+    """The network a fresh configuration has."""
+    return {"name": "default", "targets": list(targets)}
 
 
 # --- Validation --------------------------------------------------------------
@@ -39,19 +50,64 @@ def test_network_settings_are_kept():
     assert network.targets == ("192.0.2.10", "192.0.2.11", "192.0.2.12")
 
 
-def test_target_ip_list_becomes_the_default_network():
-    default, office = validate_networks([OFFICE], ["192.0.2.50"])
-    assert (default.name, default.targets, default.source) == (
-        "default",
-        ("192.0.2.50",),
-        None,
+def test_a_network_without_targets_is_valid_and_scans_nothing():
+    (network,) = validate_networks([default_network()])
+    assert (network.name, network.targets) == ("default", ())
+
+
+def test_no_networks_is_valid():
+    assert validate_networks(None) == []
+    assert validate_networks([]) == []
+
+
+def test_targets_may_be_a_comma_separated_string():
+    (network,) = validate_networks(
+        [{"name": "lab", "targets": "192.0.2.1, 192.0.2.5-6,"}]
     )
-    assert office.name == "office"
+    assert network.targets == ("192.0.2.1", "192.0.2.5", "192.0.2.6")
 
 
-def test_empty_target_ip_list_creates_no_network():
-    assert validate_networks(None, []) == []
-    assert validate_networks(None, None) == []
+def test_parse_targets_strips_entries():
+    assert parse_targets(" a , b,, ") == ["a", "b"]
+    assert parse_targets([" a ", "b"]) == ["a", "b"]
+    with pytest.raises(TypeError):
+        parse_targets(5)
+
+
+def test_a_blank_source_means_the_system_chooses():
+    (network,) = validate_networks([{"name": "lab", "targets": [], "source": "  "}])
+    assert network.source is None
+
+
+def test_normalized_networks_keep_ranges_and_leave_out_defaults():
+    saved = normalize_networks(
+        [
+            {
+                "name": " office ",
+                "targets": [" 192.0.2.10-12 ", "192.0.2.50"],
+                "source": "127.0.0.1",
+                "interval": 30,
+            },
+            {"name": "lab", "targets": "192.0.2.60", "source": None, "interval": 0},
+        ]
+    )
+    assert saved == [
+        {
+            "name": "office",
+            "targets": ["192.0.2.10-12", "192.0.2.50"],
+            "source": "127.0.0.1",
+            "interval": 30.0,
+        },
+        {"name": "lab", "targets": ["192.0.2.60"]},
+    ]
+    assert normalize_networks(None) == []
+
+
+def test_there_is_a_limit_of_networks():
+    many = [{"name": str(i), "targets": []} for i in range(65)]
+    with pytest.raises(ValueError, match="At most 64 networks"):
+        validate_networks(many)
+    assert len(validate_networks(many[:64])) == 64
 
 
 @pytest.mark.parametrize(
@@ -63,8 +119,9 @@ def test_empty_target_ip_list_creates_no_network():
         [{"name": " ", "targets": ["192.0.2.1"]}],
         [{"name": "a" * 65, "targets": ["192.0.2.1"]}],
         [{"name": "lab"}],  # no targets
-        [{"name": "lab", "targets": []}],
-        [{"name": "lab", "targets": "192.0.2.1"}],
+        [{"name": "lab", "targets": None}],
+        [{"name": "lab", "targets": 5}],
+        [{"name": "lab", "targets": [5]}],
         [{"name": "lab", "targets": ["192.0.2.1"], "sourse": "127.0.0.1"}],
         [{"name": "lab", "targets": ["192.0.2.1"], "source": "not-an-ip"}],
         [{"name": "lab", "targets": ["192.0.2.1"], "source": "224.0.0.1"}],
@@ -85,16 +142,6 @@ def test_empty_target_ip_list_creates_no_network():
 def test_invalid_networks_are_rejected(networks):
     with pytest.raises((ValueError, TypeError)):
         validate_networks(networks)
-
-
-def test_address_cannot_be_in_target_ip_list_and_a_network():
-    with pytest.raises(ValueError, match="192.0.2.11"):
-        validate_networks([OFFICE], ["192.0.2.11"])
-
-
-def test_name_default_is_taken_by_the_target_ip_list():
-    with pytest.raises(ValueError, match="used twice"):
-        validate_networks([{"name": "default", "targets": ["192.0.2.1"]}], ["10.0.0.1"])
 
 
 def test_target_limit_covers_all_networks():
@@ -241,12 +288,12 @@ def test_system_ping_passes_the_source_to_the_ping_command(monkeypatch, system, 
 # --- Monitor -----------------------------------------------------------------
 
 
-def build(networks, targets=()):
+def build(networks):
     with open("config.json") as file:
         config = json.load(file)
     return main.create_monitor(
         None,
-        list(targets),
+        networks,
         config["database"],
         config["monitoring"]["arp_noise_limit"],
         0,
@@ -256,7 +303,6 @@ def build(networks, targets=()):
         config["alert_rules"],
         "config.json",
         main.diagnostics,
-        networks,
     )
 
 
@@ -284,8 +330,16 @@ def run_cycles(monitor, cycles):
     monitor.worker_loop()
 
 
-def test_monitor_without_networks_behaves_as_before(make_monitor):
-    monitor = make_monitor(None, ["192.0.2.10-11"])
+def test_monitor_without_networks_scans_nothing(make_monitor):
+    for networks in (None, []):
+        monitor = make_monitor(networks)
+        assert monitor.is_healthy()
+        assert monitor.candidate_devices == {}
+        assert monitor.networks == []
+
+
+def test_monitor_with_a_plain_network_behaves_as_a_single_target_list(make_monitor):
+    monitor = make_monitor([default_network("192.0.2.10-11")])
     assert monitor.is_healthy()
     assert set(monitor.candidate_devices) == {"192.0.2.10", "192.0.2.11"}
     assert monitor.target_sources == {}
@@ -293,7 +347,7 @@ def test_monitor_without_networks_behaves_as_before(make_monitor):
 
 
 def test_monitor_collects_targets_of_all_networks(make_monitor):
-    monitor = make_monitor([OFFICE], ["192.0.2.50"])
+    monitor = make_monitor([default_network("192.0.2.50"), OFFICE])
     assert monitor.is_healthy()
     assert set(monitor.candidate_devices) == {
         "192.0.2.50",
@@ -306,6 +360,12 @@ def test_monitor_collects_targets_of_all_networks(make_monitor):
         "192.0.2.11": "127.0.0.1",
         "192.0.2.12": "127.0.0.1",
     }
+
+
+def test_monitor_accepts_the_targets_of_a_network_as_a_string(make_monitor):
+    monitor = make_monitor([{"name": "lab", "targets": "192.0.2.1, 192.0.2.3"}])
+    assert monitor.is_healthy()
+    assert set(monitor.candidate_devices) == {"192.0.2.1", "192.0.2.3"}
 
 
 def test_source_that_is_not_on_this_machine_is_reported(make_monitor):
@@ -328,7 +388,7 @@ def test_networks_are_scanned_at_their_own_interval(make_monitor, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(core_engine.time, "monotonic", lambda: clock[0])
     slow = {"name": "slow", "targets": ["192.0.2.20"], "interval": 30}
-    monitor = make_monitor([slow], ["192.0.2.10"])
+    monitor = make_monitor([slow, default_network("192.0.2.10")])
 
     def due():
         return sorted(monitor.select_due_candidates())
@@ -347,7 +407,7 @@ def test_networks_are_scanned_at_their_own_interval(make_monitor, monkeypatch):
 def test_worker_loop_uses_sources_and_intervals(make_monitor, probes):
     slow = {"name": "slow", "targets": ["192.0.2.20"], "interval": 3600}
     lab = {"name": "lab", "targets": ["192.0.2.30"], "source": "127.0.0.1"}
-    monitor = make_monitor([slow, lab], ["192.0.2.10"])
+    monitor = make_monitor([slow, lab, default_network("192.0.2.10")])
     run_cycles(monitor, 3)
     scanned = [call["address"] for call in probes]
     assert scanned.count("192.0.2.10") == 3
@@ -364,7 +424,7 @@ def test_worker_loop_uses_sources_and_intervals(make_monitor, probes):
 def test_unscanned_network_does_not_trigger_a_device_move(make_monitor, probes):
     """A MAC seen in one network is not moved while its old address was not checked."""
     slow = {"name": "slow", "targets": ["192.0.2.20"], "interval": 3600}
-    monitor = make_monitor([slow], ["192.0.2.10"])
+    monitor = make_monitor([slow, default_network("192.0.2.10")])
     old = Device("192.0.2.20")
     old.mac, old.latency, old.packet_loss, old.jitter = "aa:aa:aa:aa:aa:aa", 1, 0, 0
     old.update_seen()
@@ -378,57 +438,139 @@ def test_unscanned_network_does_not_trigger_a_device_move(make_monitor, probes):
     assert "192.0.2.20" in {d.ip for d in monitor.get_device_history()}
 
 
-def test_changing_target_ip_list_rebuilds_the_networks(make_monitor):
-    monitor = make_monitor([OFFICE], ["192.0.2.50"])
-    monitor.update_configuration(None, None, ["192.0.2.51"])
-    assert set(monitor.candidate_devices) == {
-        "192.0.2.51",
-        "192.0.2.10",
-        "192.0.2.11",
-        "192.0.2.12",
+def test_saving_networks_rebuilds_what_the_monitor_scans(make_monitor):
+    monitor = make_monitor([default_network("192.0.2.50"), OFFICE])
+    lab = {
+        "name": "lab",
+        "targets": ["192.0.2.60"],
+        "source": "127.0.0.1",
+        "interval": 10,
     }
-    assert [network.name for network in monitor.networks] == ["default", "office"]
+
+    monitor.update_configuration(None, None, [default_network("192.0.2.51"), lab])
+
+    assert set(monitor.candidate_devices) == {"192.0.2.51", "192.0.2.60"}
+    assert [network.name for network in monitor.networks] == ["default", "lab"]
+    assert monitor.target_sources == {"192.0.2.60": "127.0.0.1"}
+    assert [n["name"] for n in monitor.load_config_json()["networks"]] == [
+        "default",
+        "lab",
+    ]
+    # Every network is due in the next cycle.
+    assert sorted(monitor.select_due_candidates()) == ["192.0.2.51", "192.0.2.60"]
+
+
+def test_saving_an_empty_list_stops_scanning(make_monitor):
+    monitor = make_monitor([default_network("192.0.2.50")])
+    monitor.update_configuration(None, None, [])
+    assert monitor.candidate_devices == {}
+    assert monitor.select_due_candidates() == {}
+    assert monitor.load_config_json()["networks"] == []
+
+
+def test_a_source_that_is_not_on_this_machine_cannot_be_saved(make_monitor):
+    monitor = make_monitor([default_network("192.0.2.50")])
+    before = Path("config.json").read_text()
+    bad = {"name": "dmz", "targets": ["192.0.2.60"], "source": "192.0.2.250"}
+
+    with pytest.raises(ValueError, match="192.0.2.250"):
+        monitor.update_configuration(None, None, [bad])
+
+    assert Path("config.json").read_text() == before
+    assert set(monitor.candidate_devices) == {"192.0.2.50"}
+    # The monitor keeps running, and the rejected value is not a health problem.
+    assert monitor.is_healthy()
+    assert "network_source" not in main.diagnostics.issues
+
+
+def test_invalid_networks_cannot_be_saved(make_monitor):
+    monitor = make_monitor([default_network("192.0.2.50")])
+    before = Path("config.json").read_text()
+
+    with pytest.raises(ValueError, match="192.0.2.50"):
+        monitor.update_configuration(
+            None,
+            None,
+            [default_network("192.0.2.50"), {"name": "b", "targets": ["192.0.2.50"]}],
+        )
+
+    assert Path("config.json").read_text() == before
 
 
 # --- Configuration file and settings page ------------------------------------
 
 
-def test_default_configuration_has_no_networks(tmp_path):
-    path = tmp_path / "config.json"
-    create_config_json(str(path))
-    assert json.loads(path.read_text())["networks"] == []
-
-
-def test_settings_update_keeps_the_networks(tmp_path):
+def test_default_configuration_has_an_empty_default_network(tmp_path):
     path = tmp_path / "config.json"
     create_config_json(str(path))
     config = json.loads(path.read_text())
-    config["networks"] = [OFFICE]
+    assert config["networks"] == [{"name": "default", "targets": []}]
+    assert "target_ip_list" not in config
+
+
+def test_a_new_installation_is_healthy_and_scans_nothing(make_monitor):
+    with open("config.json") as file:
+        networks = json.load(file)["networks"]
+    monitor = make_monitor(networks)
+    assert monitor.is_healthy()
+    assert monitor.candidate_devices == {}
+    assert main.diagnostics.issues == {}
+
+
+def write_config(tmp_path, networks):
+    path = tmp_path / "config.json"
+    create_config_json(str(path))
+    config = json.loads(path.read_text())
+    config["networks"] = networks
     path.write_text(json.dumps(config))
-    update_config_json(str(path), None, None, ["192.0.2.50"])
+    return path
+
+
+def test_settings_update_replaces_the_networks_and_keeps_other_settings(tmp_path):
+    path = write_config(tmp_path, [OFFICE])
+    before = json.loads(path.read_text())
+    update_config_json(str(path), 8, None, [default_network("192.0.2.50")])
     saved = json.loads(path.read_text())
-    assert saved["networks"] == [OFFICE]
-    assert saved["target_ip_list"] == ["192.0.2.50"]
+    assert saved["networks"] == [{"name": "default", "targets": ["192.0.2.50"]}]
+    assert saved["monitoring"]["max_workers"] == 8
+    assert saved["alert_rules"] == before["alert_rules"]
+    assert saved["database"] == before["database"]
 
 
-def test_settings_update_rejects_an_address_used_by_a_network(tmp_path):
-    path = tmp_path / "config.json"
-    create_config_json(str(path))
-    config = json.loads(path.read_text())
-    config["networks"] = [OFFICE]
-    path.write_text(json.dumps(config))
+def test_settings_update_without_networks_keeps_them(tmp_path):
+    path = write_config(tmp_path, [OFFICE])
+    update_config_json(str(path), 8, None, None)
+    assert json.loads(path.read_text())["networks"] == [OFFICE]
+
+
+def test_settings_update_stores_the_source_and_interval(tmp_path):
+    path = write_config(tmp_path, [])
+    lab = {
+        "name": "lab",
+        "targets": ["192.0.2.60"],
+        "source": "127.0.0.1",
+        "interval": 45,
+    }
+    update_config_json(str(path), None, None, [lab])
+    assert json.loads(path.read_text())["networks"] == [lab]
+
+
+def test_settings_update_rejects_an_address_used_twice(tmp_path):
+    path = write_config(tmp_path, [OFFICE])
     before = path.read_text()
     with pytest.raises(ValueError, match="192.0.2.11"):
-        update_config_json(str(path), None, None, ["192.0.2.11"])
+        update_config_json(
+            str(path), 8, None, [OFFICE, {"name": "lab", "targets": ["192.0.2.11"]}]
+        )
     assert path.read_text() == before
 
 
-def test_settings_page_reports_an_address_used_by_a_network(client, fake_monitor):
-    fake_monitor.config["networks"] = [OFFICE]
-    response = client.post("/api/settings", data={"target_ip_list": "192.0.2.11"})
-    assert response.status_code == 422
-    assert "192.0.2.11" in response.json()["detail"]
-    assert fake_monitor.config_updates == []
+def test_settings_update_rejects_networks_that_are_not_a_list(tmp_path):
+    path = write_config(tmp_path, [])
+    before = path.read_text()
+    with pytest.raises(TypeError):
+        update_config_json(str(path), None, None, OFFICE)
+    assert path.read_text() == before
 
 
 def test_dashboard_shows_a_placeholder_without_a_default_route(client, fake_monitor):

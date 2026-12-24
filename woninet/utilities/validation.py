@@ -7,12 +7,12 @@ from ipaddress import IPv4Address
 from woninet.core.models import Network
 
 MAX_TARGETS = 1024
+MAX_NETWORKS = 64
 MIN_WORKERS = 1
 MAX_WORKERS = 64
 MAX_ARP_NOISE_LIMIT = 10_000.0
 MAX_INTERVAL = 3600.0  # Devices unseen for an hour are marked offline.
 MAX_NETWORK_NAME_LENGTH = 64
-DEFAULT_NETWORK_NAME = "default"
 NETWORK_KEYS = {"name", "targets", "source", "interval"}
 
 
@@ -63,7 +63,7 @@ def expand_targets(entries: list[str]) -> list[str]:
         ValueError: If an entry is invalid or there are too many targets.
     """
     if not isinstance(entries, list):
-        raise TypeError("target_ip_list must be a list.")
+        raise TypeError("targets must be a list.")
 
     addresses: dict[str, None] = {}  # insertion-ordered set
     for entry in entries:
@@ -117,38 +117,69 @@ def validate_source(value) -> str:
     return str(address)
 
 
-def validate_networks(
-    networks: list[dict] | None, target_ip_list: list[str] | None = None
-) -> list[Network]:
+def parse_targets(value) -> list[str]:
     """
-    Validate `networks` together with the plain `target_ip_list`.
+    Return the targets of a network as a list of stripped entries.
 
-    A non-empty `target_ip_list` becomes a network named `default` that has no
-    source address and no interval. An address may belong to one network only,
-    so that it always has a single source and a single schedule.
+    Args:
+        value: A list of addresses or ranges, or a comma-separated string of
+            them (a form that hand-edited files may use).
 
     Raises:
-        ValueError: If a value is invalid, a name or address is repeated, or
-            there are too many targets.
+        TypeError: If `value` is neither a list nor a string.
+    """
+    if isinstance(value, str):
+        return [entry.strip() for entry in value.split(",") if entry.strip()]
+    if isinstance(value, list):
+        return [entry.strip() if isinstance(entry, str) else entry for entry in value]
+    raise TypeError("targets must be a list of addresses or ranges.")
+
+
+def _validate_networks(networks) -> list[tuple[dict, Network]]:
+    """
+    Validate the `networks` setting.
+
+    Returns:
+        list[tuple[dict, Network]]: For every network, its cleaned setting as
+        stored in `config.json` (ranges kept as the user wrote them) and the
+        `Network` with the expanded addresses.
+
+    Raises:
         TypeError: If a value has the wrong type.
+        ValueError: If a value is invalid, a name or address is repeated, or
+            there are too many networks or targets.
     """
     if networks is None:
         networks = []
     if not isinstance(networks, list):
         raise TypeError("networks must be a list.")
+    if len(networks) > MAX_NETWORKS:
+        raise ValueError(f"At most {MAX_NETWORKS} networks are allowed.")
 
-    result: list[Network] = []
-    names: set[str] = set()
+    result: list[tuple[dict, Network]] = []
     owners: dict[str, str] = {}
 
-    def add(name: str, targets, source, interval) -> None:
-        if name in names:
+    for entry in networks:
+        if not isinstance(entry, dict):
+            raise TypeError("Every network must be an object.")
+        unknown = set(entry) - NETWORK_KEYS
+        if unknown:
+            raise ValueError(f"Unknown network setting: {sorted(map(str, unknown))}")
+
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Every network needs a name.")
+        name = name.strip()
+        if len(name) > MAX_NETWORK_NAME_LENGTH:
+            raise ValueError(
+                f"Network names are limited to {MAX_NETWORK_NAME_LENGTH} characters."
+            )
+        if any(name == network.name for _, network in result):
             raise ValueError(f"Network name is used twice: {name[:60]!r}")
-        if not isinstance(targets, list):
-            raise TypeError(f"Network {name[:60]!r} needs a list of targets.")
-        addresses = expand_targets(targets)
-        if not addresses:
-            raise ValueError(f"Network {name[:60]!r} has no targets.")
+
+        # A network without targets is valid: it scans nothing.
+        entries = parse_targets(entry.get("targets"))
+        addresses = expand_targets(entries)
         for address in addresses:
             if address in owners:
                 raise ValueError(
@@ -158,33 +189,75 @@ def validate_networks(
             owners[address] = name
         if len(owners) > MAX_TARGETS:
             raise ValueError(f"At most {MAX_TARGETS} targets are allowed.")
-        names.add(name)
+
+        source = entry.get("source")
+        if isinstance(source, str) and not source.strip():
+            source = None  # A blank field means "let the system choose".
+        source = None if source is None else validate_source(source)
+        interval = entry.get("interval")
+        interval = 0.0 if interval is None else validate_interval(interval)
+
+        cleaned: dict = {"name": name, "targets": entries}
+        if source is not None:
+            cleaned["source"] = source
+        if interval:
+            cleaned["interval"] = interval
         result.append(
-            Network(
-                name=name,
-                targets=tuple(addresses),
-                source=None if source is None else validate_source(source),
-                interval=0.0 if interval is None else validate_interval(interval),
+            (
+                cleaned,
+                Network(
+                    name=name,
+                    targets=tuple(addresses),
+                    source=source,
+                    interval=interval,
+                ),
             )
         )
 
-    if target_ip_list:
-        add(DEFAULT_NETWORK_NAME, target_ip_list, None, None)
-
-    for entry in networks:
-        if not isinstance(entry, dict):
-            raise TypeError("Every network must be an object.")
-        unknown = set(entry) - NETWORK_KEYS
-        if unknown:
-            raise ValueError(f"Unknown network setting: {sorted(map(str, unknown))}")
-        name = entry.get("name")
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("Every network needs a name.")
-        name = name.strip()
-        if len(name) > MAX_NETWORK_NAME_LENGTH:
-            raise ValueError(
-                f"Network names are limited to {MAX_NETWORK_NAME_LENGTH} characters."
-            )
-        add(name, entry.get("targets"), entry.get("source"), entry.get("interval"))
-
     return result
+
+
+def validate_networks(networks: list[dict] | None) -> list[Network]:
+    """
+    Validate the `networks` setting and expand it into `Network` objects.
+
+    An address may belong to one network only, so that it always has a single
+    source and a single schedule. The 1024-address limit covers all networks.
+
+    Args:
+        networks (list[dict] | None): Networks as written in `config.json`, each
+            with `name` and `targets`, and optionally `source` and `interval`.
+            `None` is the same as an empty list.
+
+    Returns:
+        list[Network]: The networks, with their targets expanded to addresses.
+
+    Raises:
+        TypeError: If a value has the wrong type.
+        ValueError: If a value is invalid, a name or address is repeated, or
+            there are too many networks or targets.
+    """
+    return [network for _, network in _validate_networks(networks)]
+
+
+def normalize_networks(networks: list[dict] | None) -> list[dict]:
+    """
+    Validate the `networks` setting and return it in the form saved to
+    `config.json`.
+
+    Names are stripped, targets are a list of strings (ranges are not expanded),
+    and `source` and `interval` are left out when they have their default value.
+
+    Args:
+        networks (list[dict] | None): Networks as submitted by a user or read
+            from `config.json`.
+
+    Returns:
+        list[dict]: Cleaned networks.
+
+    Raises:
+        TypeError: If a value has the wrong type.
+        ValueError: If a value is invalid, a name or address is repeated, or
+            there are too many networks or targets.
+    """
+    return [cleaned for cleaned, _ in _validate_networks(networks)]
