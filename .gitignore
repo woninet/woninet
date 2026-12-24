@@ -39,3 +39,6 @@ data/
 
 # Environment Variables
 .env
+
+# Backup files
+*.bak

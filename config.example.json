@@ -9,8 +9,11 @@
         "metric_retention_days": 0,
         "availability_retention_days": 0
     },
-    "target_ip_list": [
-        "192.168.1.1-100"
+    "networks": [
+        {
+            "name": "default",
+            "targets": ["192.168.1.1-100"]
+        }
     ],
     "alert_rules":[
         {

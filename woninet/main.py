@@ -94,7 +94,7 @@ class MonitorManager:
             configuration = load_config_json(self.config_path)
             monitor = create_monitor(
                 local_ip=detect_local_ip(logger=logger),
-                target_ip=configuration["target_ip_list"],
+                networks=configuration.get("networks"),
                 database_config=configuration["database"],
                 arp_noise_limit=configuration["monitoring"]["arp_noise_limit"],
                 metric_retention_days=configuration["database"].get(
@@ -128,16 +128,20 @@ class MonitorManager:
         return monitor
 
 
-def detect_local_ip(logger: logging.Logger) -> str:
+def detect_local_ip(logger: logging.Logger) -> str | None:
     """
-    Determine the local IP address by opening a dummy UDP connection
-    to `8.8.8.8:80`.
+    Look up the address of the default route by opening a dummy UDP connection
+    to `8.8.8.8:80`. No packet is sent.
+
+    The result is only a fallback: it is shown on the dashboard and used to
+    skip this machine's own address. It is never used as the source of probes,
+    so the lookup may fail on a network without a default route.
 
     Args:
         logger (Logger): Logger used for recording logs.
 
     Returns:
-        str: IP address of device.
+        str | None: The address, or `None` if there is no default route.
     """
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -145,11 +149,10 @@ def detect_local_ip(logger: logging.Logger) -> str:
             s.connect((REMOTE_PROBE_IP, 80))
             return s.getsockname()[0]
     except OSError:
-        logger.error("Network is unreachable. Quitting.")
-        raise SystemExit(1)
+        logger.warning("No default route found. Using the system's routing table.")
     except Exception as e:
-        logger.error(f"Local IP detection failed: {e}")
-        raise SystemExit(1)
+        logger.warning(f"Local IP detection failed: {e}")
+    return None
 
 
 def load_logging_yaml(log_output: str | None) -> dict:
@@ -215,8 +218,8 @@ def configure_logger(arguments: Namespace) -> logging.Logger:
 
 
 def create_monitor(
-    local_ip: str,
-    target_ip: str,
+    local_ip: str | None,
+    networks: list[dict] | None,
     database_config: dict[str, str],
     arp_noise_limit: float,
     metric_retention_days: int,
@@ -231,8 +234,8 @@ def create_monitor(
     Create an instance of NetworkMonitorCore.
 
     Args:
-        local_ip (str): IP address of device.
-        target_ip (str): A single or range of user-provided IP addresses to scan.
+        local_ip (str | None): Address found by the default route lookup, or `None`.
+        networks (list[dict] | None): The `networks` setting from config.json.
         database_config (dict[str, str]): The database configuration, including the database type and path.
         arp_noise_limit (float): Threshold above which ARP fluctuations are treated as noise.
         metric_retention_days (int): Number of days to retain metric data.
@@ -255,7 +258,7 @@ def create_monitor(
         logger.trace(f"Max thread workers for scanning set to {max_thread_workers}.")
         monitor = NetworkMonitorCore(
             local_ip=local_ip,
-            target_ip=target_ip,
+            networks=networks,
             arp_noise_limit=arp_noise_limit,
             metric_retention_days=metric_retention_days,
             availability_retention_days=availability_retention_days,

@@ -40,6 +40,10 @@ def build_monitor():
     )
 
 
+def networks_field(targets: list[str]) -> str:
+    return json.dumps([{"name": "lab", "targets": targets}])
+
+
 def saved_config():
     with open("config.json") as file:
         return json.load(file)
@@ -172,10 +176,11 @@ def test_security_headers_are_sent(client):
         {"max_workers": "100000"},
         {"arp_noise_limit": "-1"},
         {"arp_noise_limit": "nan"},
-        {"target_ip_list": "bogus"},
-        {"target_ip_list": "10.0.0.0-300000"},
-        {"target_ip_list": "fe80::1%<img src=y onerror=alert(1.0)>"},
-        {"target_ip_list": ",".join(f"10.0.{i}.0-255" for i in range(5))},
+        {"networks": networks_field(["bogus"])},
+        {"networks": networks_field(["10.0.0.0-300000"])},
+        {"networks": networks_field(["fe80::1%<img src=y onerror=alert(1.0)>"])},
+        {"networks": networks_field([f"10.0.{i}.0-255" for i in range(5)])},
+        {"networks": "not json"},
     ],
 )
 def test_bad_settings_are_rejected_and_not_saved(client, form):
@@ -184,12 +189,13 @@ def test_bad_settings_are_rejected_and_not_saved(client, form):
     assert saved_config() == before
 
 
-def test_partial_update_keeps_targets_and_empty_field_clears_them(client, monitor):
-    monitor.update_configuration(None, None, ["192.0.2.10"])
+def test_partial_update_keeps_networks_and_an_empty_list_clears_them(client, monitor):
+    lab = [{"name": "lab", "targets": ["192.0.2.10"]}]
+    monitor.update_configuration(None, None, lab)
     client.post("/api/settings", data={"max_workers": "4"})
-    assert saved_config()["target_ip_list"] == ["192.0.2.10"]
-    client.post("/api/settings", data={"target_ip_list": ""})
-    assert saved_config()["target_ip_list"] == []
+    assert saved_config()["networks"] == lab
+    client.post("/api/settings", data={"networks": "[]"})
+    assert saved_config()["networks"] == []
 
 
 def test_bad_configuration_can_be_repaired(client, monkeypatch):

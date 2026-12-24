@@ -48,7 +48,9 @@ TEST_CONFIG = {
         "max_workers": 16,
         "arp_noise_limit": 50,
     },
-    "target_ip_list": "192.168.1.1-100,192.168.1.110",
+    "networks": [
+        {"name": "default", "targets": ["192.168.1.1-100", "192.168.1.110"]},
+    ],
     "database": {"metric_retention_days": 30, "availability_retention_days": 90},
 }
 
@@ -93,6 +95,7 @@ class FakeMonitor:
         self.config: dict = copy.deepcopy(TEST_CONFIG)
         self.database_type: str = "sqlite"
         self.config_updates: list[dict] = []
+        self.update_error: Exception | None = None
         self.alert_events: list[dict] = list(TEST_ALERT_EVENTS)
         self.availability_calls: list[tuple[int, str]] = []
         self.alert_query_calls: list[dict] = []
@@ -101,10 +104,12 @@ class FakeMonitor:
         return dict(self.config)
 
     def update_configuration(self, **kwargs):
+        if self.update_error is not None:
+            raise self.update_error
         self.config_updates.append(kwargs)
         for k, v in kwargs.items():
             if v is not None:
-                if k == "target_ip_list":
+                if k == "networks":
                     self.config.update({k: v})
                 else:
                     self.config["monitoring"].update({k: v})

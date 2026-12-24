@@ -32,7 +32,10 @@
     margin: 0 0 8px;
 }
 
-.setting-control input, .setting-control textarea {
+.setting-control input,
+.setting-control textarea,
+.network-card input,
+.network-card textarea {
     width: 100%;
     background: #fff;
     color: var(--text);
@@ -45,18 +48,27 @@
     transition: border-color .15s, box-shadow .15s;
 }
 
-.setting-control input:focus .setting-control textarea:focus {
+.setting-control input:focus,
+.setting-control textarea:focus,
+.network-card input:focus,
+.network-card textarea:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(37,99,235,.15);
 }
 
-.setting-control input:disabled .setting-control textarea:disabled {
+.setting-control input:disabled,
+.setting-control textarea:disabled,
+.network-card input:disabled,
+.network-card textarea:disabled {
     background: var(--panel-light);
     color: var(--muted);
     cursor: not-allowed;
 }
 
-.setting-control input.invalid .setting-control textarea.invalid{
+.setting-control input.invalid,
+.setting-control textarea.invalid,
+.network-card input.invalid,
+.network-card textarea.invalid {
     border-color: var(--bad);
     box-shadow: 0 0 0 3px rgba(220,38,38,.12);
 }
@@ -66,6 +78,105 @@
     margin: 6px 0 0;
     color: var(--bad);
     font-size: .8rem;
+}
+
+/* ---------- Networks ---------- */
+.networks-section {
+    padding: 24px;
+    border-bottom: 1px solid var(--border);
+}
+
+.networks-list {
+    margin: 20px 0 0;
+}
+
+.networks-empty {
+    margin: 20px 0 0;
+    padding: 16px;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    color: var(--muted);
+    font-size: .9rem;
+    text-align: center;
+}
+
+.networks-section > .btn {
+    margin-top: 16px;
+}
+
+.network-card {
+    margin-bottom: 16px;
+    padding: 16px 20px 4px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel-light);
+}
+
+.network-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.network-card-title {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .95rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.network-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+}
+
+.network-field-wide {
+    grid-column: 1 / -1;
+}
+
+.network-field {
+    margin-bottom: 8px;
+}
+
+.network-field label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: .85rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.network-card textarea {
+    resize: vertical;
+}
+
+.field-hint {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: .8rem;
+}
+
+.btn-small {
+    padding: 6px 12px;
+    font-size: .8rem;
+}
+
+.btn-danger-outline {
+    background: #fff;
+    color: var(--bad);
+    border-color: var(--border);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+    background: #fee2e2;
+    border-color: var(--bad);
 }
 
 /* ---------- Actions ---------- */
@@ -138,5 +249,9 @@
     .setting-row {
         grid-template-columns: 1fr;
         gap: 16px;
+    }
+
+    .network-grid {
+        grid-template-columns: 1fr;
     }
 }

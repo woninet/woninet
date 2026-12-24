@@ -7,7 +7,13 @@ from woninet.core.models import PingResult
 from woninet.exc import PingUtilityNotFound
 
 
-def system_ping(address: str, timeout: float, count: int, interval: int) -> PingResult:
+def system_ping(
+    address: str,
+    timeout: float,
+    count: int,
+    interval: int,
+    source: str | None = None,
+) -> PingResult:
     """
     Ping an address using the system ping command and parse results.
 
@@ -17,6 +23,8 @@ def system_ping(address: str, timeout: float, count: int, interval: int) -> Ping
         count: Number of ICMP echo requests to send.
         interval: Interval between sending each ping in seconds
             (Only available on Unix systems. Ignored on Windows).
+        source: Local address to send from, or `None` to let the operating
+            system choose it.
 
     Returns:
         PingResult: PingResult instance with average round-trip time, packet loss percentage,
@@ -35,6 +43,10 @@ def system_ping(address: str, timeout: float, count: int, interval: int) -> Ping
         else:
             command = ["ping", "-n", str(count), "-w", str(timeout), address]
         # fmt: on
+        if source:
+            # Linux (iputils) takes -I; macOS, BSD and Windows take -S.
+            flag = "-I" if platform.system() == "Linux" else "-S"
+            command[1:1] = [flag, source]
 
         output = subprocess.check_output(command, stderr=subprocess.DEVNULL, text=True)
 

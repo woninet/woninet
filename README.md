@@ -193,8 +193,17 @@ To use a different configuration file, pass its path with the `--config` CLI fla
         "metric_retention_days": 30,
         "availability_retention_days": 90
     },
-    "target_ip_list": [
-        "192.168.1.1", "192.168.1.10", "192.168.1.20-30"
+    "networks": [
+        {
+            "name": "default",
+            "targets": ["192.168.1.1", "192.168.1.10", "192.168.1.20-30"]
+        },
+        {
+            "name": "office",
+            "targets": ["10.0.1.1-50"],
+            "source": "10.0.1.5",
+            "interval": 30
+        }
     ],
     "alert_rules": [
         {
@@ -270,11 +279,20 @@ Defining the `WONINET_DATABASE_URL` variable in the `.env` file is optional. SQL
 
 The `.env` should be kept in the project's root directory.
 
-#### Target IP list
+#### Networks
+
+`networks` lists the targets to scan, in groups. Each network can have its own source address and scan interval. By default, probes are sent from the address that the operating system chooses from its routing table, and every target is scanned in every cycle. Networks can be edited in `config.json` or on the Settings page of the dashboard, where **Add network** creates a new one. A new configuration file has one network named `default` without targets, so nothing is scanned until you add some.
 
 | Key | Description |
 |---|---|
-| `target_ip_list` | A single address, a list of addresses, or a range (for example `192.168.1.1-100`) to scan. An empty list indicates that no scan cycle will run. Monitoring is currently limited to a /24 subnet (see [Known Issues](#known-issues)). |
+| `name` | Required. A unique name of up to 64 characters. |
+| `targets` | Required. A list of single addresses or last-octet ranges (for example `192.168.1.1-100`) to scan. An empty list indicates that no scan cycle will run for this network. Monitoring is currently limited to a /24 subnet (see [Known Issues](#known-issues)). |
+| `source` | Optional. A local IPv4 address to send probes from. Without it, the operating system chooses. Woninet reports an error at startup, and refuses to save the setting on the Settings page, if the address does not belong to this machine. |
+| `interval` | Optional. Minimum seconds between two scans of this network, from `0` to `3600`. The default `0` scans it in every cycle. |
+
+An address can be in one network only, there can be at most 64 networks, and the total is limited to 1024 addresses. The addresses of the machine itself, including loopback addresses, are never probed.
+
+**Upgrading from an earlier version:** the `target_ip_list` setting no longer exists. When Woninet starts with a configuration file that still has it, the addresses are moved into a network named `default`, so they are scanned as before, and the old file is saved as `config.json.bak`. If the file cannot be written (for example, a read-only Docker mount), the converted setting is used for that run and a warning is logged. If you downgrade after the conversion, restore the backup.
 
 #### Alert rules
 

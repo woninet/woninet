@@ -42,6 +42,26 @@ class Device:
         self.last_seen = datetime.now()
 
 
+@dataclass(frozen=True)
+class Network:
+    """
+    A group of target addresses that share a source address and scan interval.
+
+    Attributes:
+        name (str): Unique name of the network.
+        targets (tuple[str, ...]): Expanded IPv4 addresses to monitor.
+        source (str|None): Local address that probes are sent from, or `None`
+            to let the operating system choose it from the routing table.
+        interval (float): Minimum seconds between two scans of this network.
+            `0` scans it in every cycle.
+    """
+
+    name: str
+    targets: tuple[str, ...]
+    source: str | None = None
+    interval: float = 0.0
+
+
 class MetricRecord:
     """
     Represents a single collected metric measurement

@@ -17,7 +17,7 @@ def stats(monitor=Depends(require_monitor)):
             "identity": {
                 "service": "woninet",
                 "version": __version__,
-                "server_ip": monitor.local_ip,
+                "server_ip": monitor.local_ip or "--",
             },
             "health": {
                 "engine_alive": monitor.is_alive(),
