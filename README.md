@@ -356,8 +356,6 @@ Then run:
 pytest
 ```
 
-The test suite currently focuses on API behavior and core logic and uses pytest for automated verification.
-
 ## Known Issues
 
 - Monitoring is currently limited to a single /24 subnet.
