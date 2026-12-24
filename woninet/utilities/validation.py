@@ -18,6 +18,8 @@ NETWORK_KEYS = {"name", "targets", "source", "interval"}
 
 def validate_max_workers(value) -> int:
     """Return the worker count as an integer within the accepted range."""
+    if value is None:
+        raise TypeError("Missing `max_workers` in `config.json`.")
     workers = int(value)
     if not MIN_WORKERS <= workers <= MAX_WORKERS:
         raise ValueError(f"max_workers must be {MIN_WORKERS}-{MAX_WORKERS}.")
@@ -26,6 +28,8 @@ def validate_max_workers(value) -> int:
 
 def validate_arp_noise_limit(value) -> float:
     """Return the ARP noise limit as a finite, non-negative number."""
+    if value is None:
+        raise TypeError("Missing `arp_noise_limit` in `config.json`.")
     limit = float(value)
     if not math.isfinite(limit) or not 0 <= limit <= MAX_ARP_NOISE_LIMIT:
         raise ValueError(f"arp_noise_limit must be 0-{MAX_ARP_NOISE_LIMIT:.0f}.")
@@ -35,7 +39,7 @@ def validate_arp_noise_limit(value) -> float:
 def validate_metric_retention(value) -> int:
     """Return the metric retention days as a non-negative integer."""
     if value is None:
-        return 0
+        raise TypeError("Missing `metric_retention_days` in `config.json`.")
     value = int(value)
     if not isinstance(value, int) or value < 0:
         raise ValueError("metric_retention_days must be a non-negative integer.")
@@ -45,7 +49,7 @@ def validate_metric_retention(value) -> int:
 def validate_availability_retention(value) -> int:
     """Return the availability retention days as a non-negative integer."""
     if value is None:
-        return 0
+        raise TypeError("Missing `availability_retention_days` in `config.json`.")
     value = int(value)
     if not isinstance(value, int) or value < 0:
         raise ValueError("availability_retention_days must be a non-negative integer.")

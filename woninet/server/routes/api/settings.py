@@ -105,13 +105,13 @@ def settings(monitor=Depends(require_configurable_monitor)):
     return JSONResponse(
         content={
             "settings": {
-                "arp_noise_limit": data["monitoring"]["arp_noise_limit"],
-                "max_workers": data["monitoring"]["max_workers"],
+                "arp_noise_limit": data["monitoring"].get("arp_noise_limit"),
+                "max_workers": data["monitoring"].get("max_workers"),
                 "networks": networks,
-                "metric_retention_days": data["database"]["metric_retention_days"],
-                "availability_retention_days": data["database"][
+                "metric_retention_days": data["database"].get("metric_retention_days"),
+                "availability_retention_days": data["database"].get(
                     "availability_retention_days"
-                ],
+                ),
             }
         },
         status_code=status.HTTP_200_OK,

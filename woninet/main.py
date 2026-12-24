@@ -96,14 +96,14 @@ class MonitorManager:
                 local_ip=detect_local_ip(logger=logger),
                 networks=configuration.get("networks"),
                 database_config=configuration["database"],
-                arp_noise_limit=configuration["monitoring"]["arp_noise_limit"],
+                arp_noise_limit=configuration["monitoring"].get("arp_noise_limit"),
                 metric_retention_days=configuration["database"].get(
                     "metric_retention_days", None
                 ),
                 availability_retention_days=configuration["database"].get(
                     "availability_retention_days", None
                 ),
-                max_thread_workers=configuration["monitoring"]["max_workers"],
+                max_thread_workers=configuration["monitoring"].get("max_workers"),
                 logger=logger,
                 alert_rules=configuration["alert_rules"],
                 config_file_path=self.config_path,

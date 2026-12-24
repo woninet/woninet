@@ -168,8 +168,9 @@ class NetworkMonitorCore:
         except (TypeError, ValueError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
-                code="INVALID_MONITORING_VALUE",
+                code="INVALID_CONFIG_VALUE",
                 message=str(e),
+                docs_url="https://github.com/woninet/woninet#configuration",
             )
             self.set_status("degraded")
             return
