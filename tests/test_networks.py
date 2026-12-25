@@ -4,6 +4,8 @@ skipping this machine's own addresses. No packet is sent: probes are stubbed.
 """
 
 import json
+import logging
+import re
 import subprocess
 from pathlib import Path
 
@@ -576,3 +578,113 @@ def test_settings_update_rejects_networks_that_are_not_a_list(tmp_path):
 def test_dashboard_shows_a_placeholder_without_a_default_route(client, fake_monitor):
     fake_monitor.local_ip = None
     assert client.get("/api/stats").json()["identity"]["server_ip"] == "--"
+
+
+# --- Debug logging -----------------------------------------------------------
+
+
+@pytest.fixture
+def debug_log(caplog):
+    caplog.set_level(logging.DEBUG, logger="core")
+    return caplog
+
+
+def test_the_monitor_and_its_networks_are_described_in_the_debug_log(
+    make_monitor, debug_log
+):
+    make_monitor([default_network("192.0.2.50"), {**OFFICE, "interval": 30}])
+    assert "Creating the monitor: database=" in debug_log.text
+    assert (
+        "Network 'default': 1 targets, source=chosen by the system, interval=0s"
+        in debug_log.text
+    )
+    assert (
+        "Network 'office': 3 targets, source=127.0.0.1, interval=30s" in debug_log.text
+    )
+
+
+def test_names_in_the_log_cannot_break_a_line(make_monitor, debug_log):
+    make_monitor([{"name": "a\nFAKE [ERROR] line", "targets": []}])
+    assert "Network 'a\\nFAKE [ERROR] line'" in debug_log.text
+    assert "\nFAKE" not in debug_log.text
+
+
+def test_every_scan_cycle_is_summarized(make_monitor, probes, debug_log):
+    monitor = make_monitor([default_network("192.0.2.10-11")])
+    run_cycles(monitor, 1)
+    assert "Scanning networks ['default']: 2 targets" in debug_log.text
+    assert re.search(
+        r"Scan cycle finished in \d+\.\d\ds: 2 of 2 addresses reachable",
+        debug_log.text,
+    )
+
+
+def test_only_the_networks_that_are_due_are_logged(make_monitor, debug_log):
+    slow = {"name": "slow", "targets": ["192.0.2.20"], "interval": 3600}
+    monitor = make_monitor([slow, default_network("192.0.2.10")])
+    monitor.select_due_candidates()
+    debug_log.clear()
+    monitor.select_due_candidates()
+    assert "Scanning networks ['default']: 1 targets" in debug_log.text
+    assert "slow" not in debug_log.text
+
+
+def test_a_device_that_changes_reachability_is_logged(make_monitor, debug_log):
+    monitor = make_monitor([default_network("192.0.2.10")])
+    device = Device("192.0.2.10")
+    device.reachable = True
+    monitor.log_reachability_changes([device])
+    assert "is now" not in debug_log.text  # a first scan is not a change
+
+    device.reachable = False
+    monitor.log_reachability_changes([device])
+    monitor.log_reachability_changes([device])  # no change this time
+    assert debug_log.text.count("Device 192.0.2.10 is now unreachable") == 1
+
+    device.reachable = True
+    monitor.log_reachability_changes([device])
+    assert "Device 192.0.2.10 is now reachable" in debug_log.text
+
+
+def test_saving_settings_is_logged_without_their_values(make_monitor, debug_log):
+    monitor = make_monitor([default_network("192.0.2.10", "192.0.2.11")])
+    monitor._reachability = {"192.0.2.10": True, "192.0.2.11": False}
+    monitor.update_configuration(4, None, [default_network("192.0.2.10")])
+    assert "Settings saved: max_workers, networks" in debug_log.text
+    # Addresses that are no longer monitored are forgotten.
+    assert monitor._reachability == {"192.0.2.10": True}
+
+
+def test_retention_cleanup_reports_how_much_it_deleted(make_monitor, debug_log):
+    monitor = make_monitor([])
+    monitor.metric_retention_days = 30
+    monitor.availability_retention_days = 90
+    monitor._last_prune = None
+    monitor.prune_availability_and_metrics()
+    assert "Deleted 0 availability records older than 90 days" in debug_log.text
+    assert "Deleted 0 metrics older than 30 days" in debug_log.text
+
+
+def test_missing_icmp_privileges_are_logged_not_printed(
+    make_monitor, monkeypatch, caplog, capsys
+):
+    monitor = make_monitor([])
+
+    def refuse(**kwargs):
+        raise SocketPermissionError(True)
+
+    monkeypatch.setattr(core_engine, "ping", refuse)
+    monitor.check_ping_preference()
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("Privileged ICMP is unavailable" in r.getMessage() for r in warnings)
+    assert "\n" not in warnings[-1].getMessage()
+    assert capsys.readouterr().out == ""
+
+
+def test_available_icmp_privileges_are_logged(make_monitor, monkeypatch, debug_log):
+    monitor = make_monitor([])
+    monkeypatch.setattr(core_engine, "ping", lambda **kwargs: None)
+    monitor.check_ping_preference()
+    assert "Privileged ICMP is available" in debug_log.text
+    assert not [r for r in debug_log.records if r.levelno >= logging.WARNING]
