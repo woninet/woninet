@@ -279,7 +279,6 @@ $("range").addEventListener("change", event => {
 /* ---------- Start ---------- */
 $("device_ip").textContent = ip;
 $("detail_ip").textContent = ip;
-document.title = `woninet ${ip}`;
 
 syncControls();
 loadDevice();
