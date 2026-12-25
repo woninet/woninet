@@ -155,8 +155,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -179,8 +179,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -229,8 +229,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} %"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -252,8 +252,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} %"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -303,8 +303,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -327,8 +327,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value

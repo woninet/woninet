@@ -17,7 +17,7 @@ from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
 from woninet.settings import get_settings
 from woninet.utilities.arguments import args
 from woninet.utilities.load_configuration import load_config_json
-from woninet.utilities.logger import TRACE_LEVEL, get_core_logger
+from woninet.utilities.logger import get_core_logger
 
 # Global Variables
 LOGGING_YAML_PATH = Path(__file__).parent / "logging.yaml"
@@ -79,12 +79,6 @@ class MonitorManager:
         current = monitor
         return current is not None and current.is_alive()
 
-    def wait(self) -> None:
-        """Block until the active monitor thread exits."""
-        current = monitor
-        if current is not None:
-            current.wait()
-
     def _start_locked(self) -> None:
         """
         Create and start the monitor while holding the manager lock.
@@ -145,9 +139,11 @@ def detect_local_ip(logger: logging.Logger) -> str | None:
     """
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            logger.trace(f"Sending a dummy UDP request to {REMOTE_PROBE_IP}:80")
+            logger.debug(f"Sending a dummy UDP request to {REMOTE_PROBE_IP}:80")
             s.connect((REMOTE_PROBE_IP, 80))
-            return s.getsockname()[0]
+            address = s.getsockname()[0]
+        logger.debug(f"The default route uses the address {address}")
+        return address
     except OSError:
         logger.warning("No default route found. Using the system's routing table.")
     except Exception as e:
@@ -155,12 +151,12 @@ def detect_local_ip(logger: logging.Logger) -> str | None:
     return None
 
 
-def load_logging_yaml(log_output: str | None) -> dict:
+def load_logging_yaml(arguments: Namespace) -> dict:
     """
-    Load logging YAML configuration and adjust file handler if needed.
+    Load logging YAML configuration and adjust file handler and verbosity.
 
     Args:
-        log_output (str): The file path to save logs.
+        arguments (Namespace): Command-line arguments.
 
     Returns:
         dict: Logging configuration for uvicorn.
@@ -168,6 +164,7 @@ def load_logging_yaml(log_output: str | None) -> dict:
     with open(LOGGING_YAML_PATH) as file:
         config = safe_load(file)
 
+    log_output = arguments.logs
     if log_output:
         config["handlers"]["file"]["filename"] = log_output
     else:
@@ -177,6 +174,12 @@ def load_logging_yaml(log_output: str | None) -> dict:
             handlers = logger.get("handlers", [])
             if "file" in handlers:
                 handlers.remove("file")
+
+    if arguments.verbose >= 1:
+        if log_output:
+            config["handlers"]["file"]["level"] = "DEBUG"
+        config["handlers"]["console"]["level"] = "DEBUG"
+        config["loggers"]["core"]["level"] = "DEBUG"
 
     return config
 
@@ -205,14 +208,7 @@ def configure_logger(arguments: Namespace) -> logging.Logger:
     use_color = arguments.color != "false"
 
     core_logger = get_core_logger(log_output, use_color)
-
-    if arguments.verbose == 1:
-        core_logger.setLevel(logging.DEBUG)
-    elif arguments.verbose >= 2:
-        core_logger.setLevel(TRACE_LEVEL)
-
-    if not arguments.cli:
-        core_logger.setLevel(logging.ERROR)
+    core_logger.setLevel(logging.DEBUG if arguments.verbose >= 1 else logging.INFO)
 
     return core_logger
 
@@ -253,9 +249,12 @@ def create_monitor(
     """
     global monitor
     if monitor is None:
-        logger.debug(f"ARP noise limit set to {arp_noise_limit}")
-        logger.trace(f"Using {database_config.get('type')} as database.")
-        logger.trace(f"Max thread workers for scanning set to {max_thread_workers}.")
+        logger.debug(
+            f"Creating the monitor: database={database_config.get('type')}, "
+            f"max_workers={max_thread_workers}, arp_noise_limit={arp_noise_limit}, "
+            f"metric_retention_days={metric_retention_days}, "
+            f"availability_retention_days={availability_retention_days}"
+        )
         monitor = NetworkMonitorCore(
             local_ip=local_ip,
             networks=networks,
@@ -273,8 +272,7 @@ def create_monitor(
 
 def get_monitor() -> NetworkMonitorCore:
     """
-    Returns the instance of NetworkMonitorCore for easier access in both CLI mode
-    and web dashboard.
+    Returns the global instance of NetworkMonitorCore.
     """
     return monitor
 
@@ -379,8 +377,7 @@ def run_server(
 
 def main() -> None:
     """
-    Entry point for woninet. Launch either the web dashboard or the CLI
-    monitor based on command-line arguments.
+    Entry point for woninet.
     """
     global diagnostics
     global config_json_path
@@ -400,10 +397,9 @@ def main() -> None:
 
     core_logger = configure_logger(arguments=arguments)
     logger = core_logger
-    log_yaml = load_logging_yaml(log_output=arguments.logs)
+    log_yaml = load_logging_yaml(arguments=arguments)
 
-    serves_web = not arguments.cli and not hasattr(arguments, "func")
-    password = check_server_settings(arguments, core_logger) if serves_web else ""
+    password = check_server_settings(arguments, core_logger)
 
     diagnostics = create_diagnostics()
 
@@ -417,25 +413,18 @@ def main() -> None:
             core_logger.error("Database migration failed.")
             raise
 
-        if arguments.cli:
-            core_logger.warning(
-                "The CLI interface is deprecated. Run `woninet` to use server mode instead."
-            )
-            monitor_manager.start()
-            monitor_manager.wait()
-        else:
-            run_server(
-                ip=arguments.host,
-                port=port,
-                log_yaml=log_yaml,
-                diagnostics=diagnostics,
-                password=password,
-                allowed_hosts=arguments.allowed_host,
-                ssl_certfile=arguments.ssl_certfile,
-                ssl_keyfile=arguments.ssl_keyfile,
-            )
+        run_server(
+            ip=arguments.host,
+            port=port,
+            log_yaml=log_yaml,
+            diagnostics=diagnostics,
+            password=password,
+            allowed_hosts=arguments.allowed_host,
+            ssl_certfile=arguments.ssl_certfile,
+            ssl_keyfile=arguments.ssl_keyfile,
+        )
     except KeyboardInterrupt:
-        core_logger.info("Keyboard interrupted. Wait for shut down...")
+        pass
     except ValueError as e:
         core_logger.error(f"{e} Quitting.")
     except NameError as e:

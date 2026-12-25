@@ -41,7 +41,7 @@ loggers:
 
   core:
     handlers: [file, console]
-    level: ERROR
+    level: INFO
     propagate: False
 
   alembic:

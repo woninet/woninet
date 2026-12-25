@@ -2,16 +2,8 @@ import logging
 from sys import stdout
 from typing import ClassVar
 
-# Trace level definition
-TRACE_LEVEL = 5
 SECURITY_LEVEL = 45
-logging.addLevelName(TRACE_LEVEL, "TRACE")
 logging.addLevelName(SECURITY_LEVEL, "SECURITY")
-
-
-def trace(self, msg, *args, **kwargs) -> None:
-    if self.isEnabledFor(TRACE_LEVEL):
-        self._log(TRACE_LEVEL, msg, args, **kwargs)
 
 
 def security(self, msg, *args, **kwargs) -> None:
@@ -19,7 +11,6 @@ def security(self, msg, *args, **kwargs) -> None:
         self._log(SECURITY_LEVEL, msg, args, **kwargs)
 
 
-logging.Logger.trace = trace
 logging.Logger.security = security
 
 
@@ -31,7 +22,6 @@ class ColorFormatter(logging.Formatter):
     """
 
     COLORS: ClassVar[dict[int, str]] = {
-        TRACE_LEVEL: "\033[34m",
         logging.DEBUG: "\033[36m",
         logging.INFO: "\033[32m",
         logging.WARNING: "\033[33m",

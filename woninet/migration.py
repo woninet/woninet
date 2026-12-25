@@ -1,3 +1,4 @@
+from logging import getLogger
 from pathlib import Path
 
 from alembic import command
@@ -21,6 +22,7 @@ from woninet.utilities.load_configuration import load_config_json
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations" / "alembic"
 BASELINE_REVISION = "2074851715ab"
+core_logger = getLogger("core")
 
 
 def _get_database_url(config_path: str) -> str:
@@ -71,6 +73,26 @@ def _get_primary_key_positions(
     }
 
 
+def _log_schema_mismatch(what: str, expected: object, found: object) -> None:
+    """
+    Explain at debug level why a database is not a Woninet v2.3.0 database.
+
+    Args:
+        what (str): The difference, naming the table and column or index.
+        expected (object): What a v2.3.0 database has.
+        found (object): What the database has.
+    """
+    core_logger.debug(
+        f"Not a Woninet v2.3.0 schema, {what}. Expected: {expected}. Found: {found}."
+    )
+
+
+def _type_name(type_: object) -> str:
+    """Name the type affinity of a reflected or expected column type."""
+    affinity = getattr(type_, "_type_affinity", type_)
+    return getattr(affinity, "__name__", str(affinity))
+
+
 def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
     tables = [
         table for table in inspector.get_table_names() if table != "alembic_version"
@@ -78,6 +100,7 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
     valid_tables = ["alert_event", "alert_state", "availability", "devices", "metrics"]
 
     if sorted(tables) != sorted(valid_tables):
+        _log_schema_mismatch("the tables differ", sorted(valid_tables), sorted(tables))
         return False
 
     valid_columns: dict[str, dict[str, tuple[type, bool, int]]] = {
@@ -126,6 +149,11 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
         actual_columns = {column["name"]: column for column in columns}
 
         if actual_columns.keys() != expected_columns.keys():
+            _log_schema_mismatch(
+                f"the columns of table {table!r} differ",
+                sorted(expected_columns),
+                sorted(actual_columns),
+            )
             return False
 
         for name, (expected_type, nullable, primary_key) in expected_columns.items():
@@ -134,10 +162,20 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
                 column["type"]._type_affinity is not expected_type._type_affinity
                 or column["nullable"] is not nullable
             ):
+                _log_schema_mismatch(
+                    f"column {table}.{name} differs",
+                    f"{_type_name(expected_type)}, nullable={nullable}",
+                    f"{_type_name(column['type'])}, nullable={column['nullable']}",
+                )
                 return False
 
             actual_primary_keys = _get_primary_key_positions(inspector, table)
             if actual_primary_keys.get(name, 0) != primary_key:
+                _log_schema_mismatch(
+                    f"the primary key position of column {table}.{name} differs",
+                    primary_key,
+                    actual_primary_keys.get(name, 0),
+                )
                 return False
 
     valid_indexes: dict[str, dict[str, tuple[tuple[str, ...], bool]]] = {
@@ -178,6 +216,11 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
         }
 
         if actual_indexes != expected_indexes:
+            _log_schema_mismatch(
+                f"the indexes of table {table!r} differ",
+                expected_indexes,
+                actual_indexes,
+            )
             return False
 
     valid_unique_constraints = {
@@ -195,6 +238,11 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
         }
 
         if actual_constraints != expected_constraints:
+            _log_schema_mismatch(
+                f"the unique constraints of table {table!r} differ",
+                expected_constraints,
+                actual_constraints,
+            )
             return False
 
     return True
@@ -256,7 +304,10 @@ def run_migrations(config_path: str) -> None:
                 action = "stamp"
 
             else:
-                raise RuntimeError("Unrecognized database schema. Migration aborted.")
+                raise RuntimeError(
+                    "Unrecognized database schema. Migration aborted. "
+                    "Run with -v to see which part of the schema differs."
+                )
 
         # Inspection connection is now closed.
         if action == "stamp":

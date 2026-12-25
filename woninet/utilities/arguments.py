@@ -22,12 +22,6 @@ configurable alert rules in real time."""
     )
 
     parser.add_argument(
-        "--cli",
-        action="store_true",
-        help="Run woninet in CLI mode. (deprecated)",
-    )
-
-    parser.add_argument(
         "-p",
         "--port",
         type=int,
@@ -77,7 +71,7 @@ configurable alert rules in real time."""
         "--verbose",
         action="count",
         default=0,
-        help="Increase verbosity (repeat for more detail)",
+        help="Increase verbosity. Repeating the flag has no further effect.",
     )
 
     parser.add_argument(

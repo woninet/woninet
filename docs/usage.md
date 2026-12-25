@@ -4,9 +4,7 @@ This guide explains common ways to run Woninet and how to resolve common issues.
 
 ## Table of Contents
 
-- [1. Running Modes](#1-running-modes)
-  - [Web Dashboard](#web-dashboard)
-  - [CLI mode (deprecated)](#cli-mode-deprecated)
+- [1. How to run](#1-how-to-run)
 - [2. Logging](#2-logging)
 - [3. Issues and Troubleshooting](#3-issues-and-troubleshooting)
   - [Serving Woninet on Addresses Other Than Localhost](#serving-woninet-on-addresses-other-than-localhost)
@@ -15,9 +13,7 @@ This guide explains common ways to run Woninet and how to resolve common issues.
   - [Database and Network Synchronization](#database-and-network-synchronization)
   - [Address Already in Use](#address-already-in-use)
 
-# 1. Running Modes
-
-## Web Dashboard
+# 1. How to run
 
 The simplest way to run Woninet is:
 
@@ -25,24 +21,12 @@ The simplest way to run Woninet is:
 woninet
 ```
 
-Set `WONINET_PASSWORD` first (see the README). The dashboard is then served on `http://127.0.0.1:8080`. In this mode, core logging is set to ERROR to reduce unnecessary output
-
-## CLI mode (deprecated)
-
-You can run Woninet in CLI mode with:
-
-```shell
-woninet --cli
-```
-
-In this method, logging runs at the `INFO` level. Output is minimal, but warnings will
-still appear if a metric exceeds a rule in the `AlertEngine`.
+Set `WONINET_PASSWORD` first (see the README). The dashboard is then served on `http://127.0.0.1:8080`.
 
 You can enable more verbose output using:
 
 ```shell
 woninet -v # DEBUG level
-woninet -vv # TRACE level
 ```
 
 # 2. Logging
@@ -53,6 +37,20 @@ By default, logs are printed only to `stdout`
 ```shell
 woninet --logs logs.log
 ```
+
+The server and the monitoring core share one configuration (`woninet/logging.yaml`),
+so the console and the log file receive the same messages at the same level.
+
+| Option | Core (monitor) logs | Server and Alembic logs |
+|---|---|---|
+| default | `INFO` and above | `INFO` and above |
+| `-v` | `DEBUG` and above | `INFO` and above |
+
+`DEBUG` shows what the monitor is doing: the networks it scans, a summary of each scan
+cycle, devices that became reachable or unreachable, alert changes, retention clean-up
+and, if the database migration fails, which part of the schema differs. Repeating the flag
+(`-vv`) has no further effect. The server's own `DEBUG` output is protocol detail and is not
+enabled.
 
 # 3. Issues and Troubleshooting
 

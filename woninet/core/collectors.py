@@ -251,7 +251,7 @@ class PingCollector(BaseCollector):
             local_addresses |= {local_ip}
         skipped = [ip for ip in candidate_devices if ip in local_addresses]
         if skipped:
-            core_logger.trace(f"Skipping addresses of this machine: {skipped}")
+            core_logger.debug(f"Skipping addresses of this machine: {skipped}")
             candidate_devices = {
                 ip: dev for ip, dev in candidate_devices.items() if ip not in skipped
             }
@@ -299,19 +299,6 @@ class PingCollector(BaseCollector):
             # A known device that stops answering is total loss, so alerts fire.
             if is_known and not dev.reachable:
                 dev.packet_loss = 100.0
-
-            if dev.reachable:
-                core_logger.debug(
-                    f"Device {ip}: \tUP,\t MAC={dev.mac}, latency={dev.latency:.2f} ms"
-                )
-            elif is_known:
-                core_logger.trace(
-                    f"Device {ip}: \tDOWN,\t MAC={dev.mac}, latency=OFFLINE"
-                )
-            else:
-                core_logger.trace(
-                    f"Device {ip}: \tABSENT,\t MAC={dev.mac}, latency=OFFLINE"
-                )
 
             recorded_metrics = [
                 MetricRecord(ip, "latency", dev.latency),

@@ -118,6 +118,7 @@ class NetworkMonitorCore:
         self.target_sources: dict[str, str] = {}
         self._networks_config: list[dict] | None = networks
         self._next_scan: dict[str, float] = {}
+        self._reachability: dict[str, bool] = {}
 
         try:
             self.default_gateway: str = self.set_default_gateway()
@@ -148,10 +149,6 @@ class NetworkMonitorCore:
             )
             self.set_status("degraded")
             return
-
-        core_logger.info(
-            f"Initializing network monitor for {self.local_ip or 'an unknown address'}"
-        )
 
         self.storage = StorageEngine(session_factory=self.session_factory)
 
@@ -214,6 +211,7 @@ class NetworkMonitorCore:
             target=self.worker_loop, name="woninet-worker", daemon=False
         )
         self._thread.start()
+        core_logger.debug("Scan worker started")
         self.check_ping_preference()
 
     def stop(self) -> None:
@@ -227,13 +225,7 @@ class NetworkMonitorCore:
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3)
-
-    def wait(self) -> None:
-        """
-        Block until the worker thread finishes.
-        """
-        if self._thread:
-            self._thread.join()
+        core_logger.debug("Scan worker stopped")
 
     def worker_loop(self) -> None:
         """
@@ -293,6 +285,13 @@ class NetworkMonitorCore:
                         except AttributeError:
                             # If the tuple doesn't have enough values to unpack
                             pass
+                    core_logger.debug(
+                        f"Scan cycle finished in "
+                        f"{(datetime.now() - cycle_started).total_seconds():.2f}s: "
+                        f"{sum(up for _, up in cycle_checks)} of "
+                        f"{len(cycle_checks)} addresses reachable"
+                    )
+                    self.log_reachability_changes(scanned)
                     self.record_availability(cycle_checks, cycle_started)
                     # An interrupted scan cannot show that an address is silent.
                     # Networks that were not due are unknown, not silent, so
@@ -402,7 +401,6 @@ class NetworkMonitorCore:
         """
         if len(checks) >= 2 and not any(reachable for device, reachable in checks):
             core_logger.warning("No device responded during this scan cycle")
-            core_logger.warning("Skipping availability recording")
             return
 
         hour_start = when.replace(minute=0, second=0, microsecond=0)
@@ -489,10 +487,18 @@ class NetworkMonitorCore:
         self._last_prune = today
         if self.availability_retention_days != 0:
             cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
-            self.storage.delete_old_availability(cutoff=cutoff)
+            removed = self.storage.delete_old_availability(cutoff=cutoff)
+            core_logger.debug(
+                f"Deleted {removed} availability records older than "
+                f"{self.availability_retention_days} days"
+            )
         if self.metric_retention_days != 0:
             metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
-            self.storage.delete_old_metrics(cutoff=metric_cutoff)
+            removed = self.storage.delete_old_metrics(cutoff=metric_cutoff)
+            core_logger.debug(
+                f"Deleted {removed} metrics older than "
+                f"{self.metric_retention_days} days"
+            )
 
     def delete_stale_devices(self) -> None:
         """
@@ -509,6 +515,7 @@ class NetworkMonitorCore:
                 and device.ip not in self.candidate_devices
             ):
                 self.storage.delete_device(device=device)
+                core_logger.debug(f"Deleted the stale record of {device.ip}")
 
     def delete_stale_availability(self) -> None:
         """
@@ -689,6 +696,12 @@ class NetworkMonitorCore:
         }
         self._next_scan = {}
         self.networks = networks
+        for network in networks:
+            core_logger.debug(
+                f"Network {network.name!r}: {len(network.targets)} targets, "
+                f"source={network.source or 'chosen by the system'}, "
+                f"interval={network.interval:g}s"
+            )
         return {ip: Device(ip=ip) for network in networks for ip in network.targets}
 
     def select_due_candidates(self) -> dict[str, Device]:
@@ -703,14 +716,35 @@ class NetworkMonitorCore:
         """
         now = time.monotonic()
         due: dict[str, Device] = {}
+        due_networks: list[str] = []
         for network in self.networks:
             if now < self._next_scan.get(network.name, 0.0):
                 continue
             self._next_scan[network.name] = now + network.interval
+            due_networks.append(network.name)
             for ip in network.targets:
                 if ip in self.candidate_devices:
                     due[ip] = self.candidate_devices[ip]
+        if due:
+            core_logger.debug(f"Scanning networks {due_networks}: {len(due)} targets")
         return due
+
+    def log_reachability_changes(self, scanned: list[Device]) -> None:
+        """
+        Log every device that became reachable or unreachable since its previous
+        scan. The first scan of a device is not a change.
+
+        Args:
+            scanned (list[Device]): Devices scanned in the last cycle.
+        """
+        for device in scanned:
+            before = self._reachability.get(device.ip)
+            if before is not None and before != device.reachable:
+                core_logger.debug(
+                    f"Device {device.ip} is now "
+                    f"{'reachable' if device.reachable else 'unreachable'}"
+                )
+            self._reachability[device.ip] = device.reachable
 
     @staticmethod
     def find_unavailable_source(networks: list[Network]) -> str | None:
@@ -829,9 +863,27 @@ class NetworkMonitorCore:
         if availability_retention_days is not None:
             self.availability_retention_days = int(availability_retention_days)
 
+        saved = [
+            name
+            for name, value in (
+                ("max_workers", max_workers),
+                ("arp_noise_limit", arp_noise_limit),
+                ("networks", networks),
+                ("metric_retention_days", metric_retention_days),
+                ("availability_retention_days", availability_retention_days),
+            )
+            if value is not None
+        ]
+        core_logger.debug(f"Settings saved: {', '.join(saved) or 'no changes'}")
+
         if networks is not None:
             self._networks_config = self.load_config_json().get("networks")
             self.candidate_devices = self.enumerate_candidate_devices()
+            self._reachability = {
+                ip: reachable
+                for ip, reachable in self._reachability.items()
+                if ip in self.candidate_devices
+            }
 
     def uptime(self) -> int:
         """
@@ -886,7 +938,11 @@ class NetworkMonitorCore:
 
         return result
 
-    def check_ping_preference(self):
+    def check_ping_preference(self) -> None:
+        """
+        Check that privileged ICMP sockets work, and warn if the slower system
+        `ping` command has to be used instead.
+        """
         try:
             ping(
                 source="127.0.0.1",
@@ -897,15 +953,15 @@ class NetworkMonitorCore:
                 interval=1,
             )
         except SocketPermissionError:
-            warning_msg = (
-                "\nWARNING: Privileged ICMP is unavailable.\n"
-                "Falling back to the system 'ping' command.\n"
-                "The fallback typically works without CAP_NET_RAW or root privileges\n"
-                "but is generally slower because it launches an external process.\n"
-                "To restore native ICMP support, grant CAP_NET_RAW to Python:\n"
-                "   sudo setcap cap_net_raw=eip $(which python3)\n"
+            core_logger.warning(
+                "Privileged ICMP is unavailable. Falling back to the system 'ping' "
+                "command. The fallback typically works without CAP_NET_RAW or root "
+                "privileges but is generally slower because it launches an external "
+                "process. To restore native ICMP support, grant CAP_NET_RAW to "
+                "Python: sudo setcap cap_net_raw=eip $(which python3)"
             )
-            print(warning_msg)
+        else:
+            core_logger.debug("Privileged ICMP is available")
 
     def set_default_gateway(self) -> str:
         """
