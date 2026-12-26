@@ -248,18 +248,20 @@ def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
     return True
 
 
+def build_alembic_config(database_url: str) -> Config:
+    """
+    Build the Alembic configuration in code, so no alembic.ini file is needed.
+    Shared by the application and by the contributor tooling.
+    """
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    return config
+
+
 def run_migrations(config_path: str) -> None:
     database_url = _get_database_url(config_path)
-
-    config = Config()
-    config.set_main_option(
-        "script_location",
-        str(MIGRATIONS_DIR),
-    )
-    config.set_main_option(
-        "sqlalchemy.url",
-        database_url.replace("%", "%%"),
-    )
+    config = build_alembic_config(database_url)
 
     script = ScriptDirectory.from_config(config)
     engine = create_engine(database_url)

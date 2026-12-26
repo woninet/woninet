@@ -366,7 +366,7 @@ For questions or clarification, see the [documentation](https://github.com/wonin
 
 ## Contributing
 
-Thank you for considering a contribution to Woninet. To help maintain code quality, stability, and a predictable release process, please review the [Contributing Guide](https://github.com/woninet/woninet/blob/main/CONTRIBUTING.md) before submitting changes.
+Thank you for considering a contribution to Woninet. To help maintain code quality, stability, and a predictable release process, please review the [Contributing Guide](https://github.com/woninet/woninet/blob/dev/CONTRIBUTING.md) before submitting changes.
 
 ## License
 

@@ -55,6 +55,22 @@ Alternatively, you may run the application with `sudo`, although this is not rec
 woninet
 ```
 
+## Changing the database schema
+
+1. Edit the models in `woninet/database/tables.py`.
+2. Generate the migration:
+
+   ```bash
+   python3 scripts/new_migration.py "short description"
+   ```
+
+3. **Review the generated file** in `woninet/migrations/alembic/versions/`:
+   - Autogenerate cannot detect renames; it generates a drop plus an add, which loses data.
+   - Adding a `NOT NULL` column, or making one `NOT NULL`, fails on existing rows unless you add a default or backfill the data.
+   - Check that `downgrade()` reverses `upgrade()`.
+4. Run the tests. `tests/test_migration_models.py` fails if the models and the migrations disagree.
+5. Never edit a migration that has been released. Add a new one instead.
+
 ## Running Tests
 
 Run the complete test suite before opening a Pull Request.
