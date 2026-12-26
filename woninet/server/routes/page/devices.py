@@ -25,4 +25,6 @@ def device_info(
     if not monitor.device_exists(ip=ip):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
-    return templates.TemplateResponse(request=request, name="device_info.html", context={"ip": ip})
+    return templates.TemplateResponse(
+        request=request, name="device_info.html", context={"ip": ip}
+    )
