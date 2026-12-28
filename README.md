@@ -388,7 +388,25 @@ pytest
 
 ## Known Issues
 
-- Monitoring is currently limited to a single /24 subnet.
+### 1. Monitoring is limited to a single /24 subnet
+
+Monitoring is currently limited to a single /24 subnet.
+
+### 2. Device history does not follow a device that changes IP address
+
+Woninet identifies a device by its IP address and records its MAC address as an attribute. When a device's address changes, for example because DHCP assigns a new one, Woninet may recognize the device by its MAC address and move its record to the new address. Every such move, and every MAC change at an address, is written to the log as a `SECURITY` entry.
+
+**The device's history is not moved with it.** Availability (uptime) data, metrics and alert history stay tied to the old IP address:
+
+- The hourly availability data of the old address is deleted during database cleanup, because that address no longer belongs to a device.
+- Metrics and alert history remain under the old address until they expire, and are not shown for the moved device.
+- The moved device therefore starts with little or no history at its new address. The availability figures of a device that changes address often will be incomplete.
+
+**Recommendations**
+
+- Give devices you want to track over time a **DHCP reservation** in your router so they always keep the same IP address.
+- Do not set a static IP address on a device inside the router's DHCP pool. Two devices can then end up using the same address, which makes the MAC address of that record change back and forth and the availability data unreliable.
+- Treat `SECURITY` log entries about moved devices or changed MAC addresses as events to check. A device that copies another device's MAC address looks the same as a real address change.
 
 ## Documentation
 
