@@ -287,3 +287,22 @@ This endpoint responds with a JSON object that includes the following sections:
   ]
 }
 ```
+
+## Authentication
+
+A middleware in `woninet/server/security.py` checks every request. Only the login page and the
+files it needs are public. Without a valid session, a browser is redirected to `/login` and
+other clients receive `401`.
+
+| Route | Purpose |
+|---|---|
+| `GET /login`, `POST /login` | Show and submit the login form. |
+| `POST /logout` | End the session. |
+| `POST /api/auth/activity` | Sent by `activity.js` while the user is active, to restart the idle time. |
+
+Sessions are stored on the server, in `auth.db`, so logging out or changing the password ends
+them immediately. The cookie holds only a random token. The `GET` requests that pages use to
+poll the API do not restart the idle time.
+
+The account schema is versioned separately from the monitoring database. To change it, append
+to `MIGRATIONS` in `woninet/auth/store.py`.

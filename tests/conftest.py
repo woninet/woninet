@@ -4,11 +4,15 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from woninet.auth.passwords import hash_password
+from woninet.auth.store import AuthStore
+from woninet.auth.throttle import LoginThrottle
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import DeviceTable
 from woninet.server.app import app
 from woninet.server.dependencies import require_configurable_monitor, require_monitor
+from woninet.server.security import AuthSettings
 
 _start_uptime = datetime.now()
 TEST_PASSWORD = "test-password-123"
@@ -197,13 +201,26 @@ def fake_monitor(fake_storage):
 
 
 @pytest.fixture
-def client(monkeypatch, fake_monitor):
+def auth(tmp_path, monkeypatch):
+    """An account database with the admin account, installed on the app."""
+    store = AuthStore(tmp_path / "auth.db")
+    store.set_password("admin", hash_password(TEST_PASSWORD))
+    settings = AuthSettings(store=store)
+    monkeypatch.setattr(app.state, "auth", settings, raising=False)
+    app.state.login_throttle = LoginThrottle()  # a fresh history per test
+    return settings
+
+
+@pytest.fixture
+def client(auth, fake_monitor):
     app.dependency_overrides[require_monitor] = lambda: fake_monitor
     app.dependency_overrides[require_configurable_monitor] = lambda: fake_monitor
-    monkeypatch.setattr(app.state, "dashboard_password", TEST_PASSWORD, raising=False)
     try:
         client = TestClient(app, base_url="http://127.0.0.1:8080")
-        client.auth = ("admin", TEST_PASSWORD)
+        client.cookies.set(
+            "woninet_session",
+            auth.store.create_session(1, auth.store.get_credentials("admin")[1]),
+        )
         yield client
     finally:
         app.dependency_overrides.clear()

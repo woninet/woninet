@@ -1,53 +1,62 @@
 """Access control for the web dashboard."""
 
-import base64
-import secrets
-import time
-from collections import defaultdict, deque
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
-DASHBOARD_USER = "admin"
-MIN_PASSWORD_LENGTH = 12
-MAX_FAILURES = 10
-FAILURE_WINDOW_SECONDS = 60
+from woninet.auth.store import AuthStore, User
+
+LOGIN_PATH = "/login"
+# Everything the login page needs. All other paths require a session.
+PUBLIC_PATHS = frozenset(
+    {
+        LOGIN_PATH,
+        "/static/css/login.css",
+        "/static/fonts/InterVariable.woff2",
+        "/static/img/favicon.ico",
+    }
+)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
-
-class LoginThrottle:
-    """Block a client address after repeated failed logins."""
-
-    def __init__(self) -> None:
-        """Initialize the per-client failed-login history."""
-        self._failures: dict[str, deque[float]] = defaultdict(deque)
-
-    def is_blocked(self, client: str) -> bool:
-        """Return whether a client has exceeded the failed-login limit."""
-        failures = self._failures[client]
-        cutoff = time.monotonic() - FAILURE_WINDOW_SECONDS
-        while failures and failures[0] < cutoff:
-            failures.popleft()
-        return len(failures) >= MAX_FAILURES
-
-    def record_failure(self, client: str) -> None:
-        """Record a failed login for a client address."""
-        self._failures[client].append(time.monotonic())
+DEFAULT_IDLE_MINUTES = 30
+# Each password check needs a lot of memory and CPU.
+MAX_PARALLEL_LOGINS = 2
+DEFAULT_MAX_HOURS = 12
 
 
-def is_authorized(header: str, password: str) -> bool:
-    """Check an HTTP Basic `Authorization` header in constant time."""
-    scheme, _, encoded = header.partition(" ")
-    if scheme.lower() != "basic":
-        return False
-    try:
-        supplied = base64.b64decode(encoded, validate=True)
-    except ValueError:
-        return False
-    expected = f"{DASHBOARD_USER}:{password}".encode()
-    return secrets.compare_digest(supplied, expected)
+@dataclass(frozen=True)
+class AuthSettings:
+    """The account database and how long a login lasts."""
+
+    store: AuthStore
+    idle_seconds: int = DEFAULT_IDLE_MINUTES * 60
+    max_seconds: int = DEFAULT_MAX_HOURS * 3600
+    # Logins wait here without occupying the threads that other requests use.
+    login_limiter: CapacityLimiter = field(
+        default_factory=lambda: CapacityLimiter(MAX_PARALLEL_LOGINS)
+    )
+
+
+def session_cookie_name(request: Request) -> str:
+    """Return the cookie name. Over TLS the browser pins it to this host."""
+    prefix = "__Host-" if request.url.scheme == "https" else ""
+    return f"{prefix}woninet_session"
+
+
+def browser_cookie_name(request: Request) -> str:
+    """Return the name of the cookie that marks a known browser."""
+    prefix = "__Host-" if request.url.scheme == "https" else ""
+    return f"{prefix}woninet_browser"
+
+
+def session_token(request: Request) -> str:
+    """Return the session token of a request, or an empty string."""
+    return request.cookies.get(session_cookie_name(request), "")
 
 
 def host_name(host_header: str) -> str | None:
@@ -86,47 +95,77 @@ def security_headers(path: str) -> dict[str, str]:
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "same-origin",
     }
-    if path.startswith("/api/"):
+    # Pages and data must not stay readable from the cache after logout.
+    if not path.startswith("/static/"):
         headers["Cache-Control"] = "no-store"
     return headers
 
 
+def is_user_activity(method: str, path: str) -> bool:
+    """
+    Return whether a request shows that someone is using the dashboard.
+
+    The pages poll the API with GET requests, which must not keep an unattended
+    tab logged in. Opening a page and changing something count. `activity.js`
+    reports mouse and keyboard use with a POST request.
+    """
+    if method not in SAFE_METHODS:
+        return True
+    return not path.startswith(("/api/", "/static/"))
+
+
+async def find_user(request: Request, auth: AuthSettings, path: str) -> User | None:
+    """Return the logged-in user of a request."""
+    token = session_token(request)
+    if not token:
+        return None
+    return await run_in_threadpool(
+        auth.store.get_session_user,
+        token,
+        auth.idle_seconds,
+        auth.max_seconds,
+        is_user_activity(request.method, path),
+    )
+
+
+def require_login(request: Request, path: str) -> JSONResponse | RedirectResponse:
+    """Send a browser to the login page and answer other clients with 401."""
+    wants_page = "text/html" in request.headers.get("accept", "")
+    if request.method == "GET" and wants_page and not path.startswith("/api/"):
+        return RedirectResponse(LOGIN_PATH, status_code=303)
+    return JSONResponse({"detail": "Authentication required"}, status_code=401)
+
+
 def install_security(app: FastAPI) -> None:
     """Protect every route, including static files and API documentation."""
-    app.state.login_throttle = LoginThrottle()
 
     async def check(request: Request, call_next):
         state = request.app.state
-        # Fail closed: with no password configured, nothing is served.
-        password = getattr(state, "dashboard_password", None)
-        client = request.client.host if request.client else "unknown"
+        # The routed path. `request.url.path` also depends on the Host header.
+        path = request.scope["path"]
         allowed_hosts = getattr(state, "allowed_hosts", LOOPBACK_HOSTS)
 
         # Rejecting unknown host names defeats DNS rebinding.
         if host_name(request.headers.get("host", "")) not in allowed_hosts:
             return JSONResponse({"detail": "Unknown host"}, status_code=400)
 
-        if state.login_throttle.is_blocked(client):
-            return JSONResponse({"detail": "Too many failed logins"}, status_code=429)
-
-        header = request.headers.get("authorization", "")
-        if not password or not is_authorized(header, password):
-            if header:
-                state.login_throttle.record_failure(client)
-            return JSONResponse(
-                {"detail": "Authentication required"},
-                status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="woninet", charset="UTF-8"'},
-            )
-
-        # Browsers attach saved credentials automatically, so also check origin.
+        # Checked for the login form too, so another site cannot log a browser in.
         if request.method not in SAFE_METHODS and is_cross_origin(request):
             return JSONResponse({"detail": "Cross-origin request"}, status_code=403)
+
+        request.state.user = None
+        if path not in PUBLIC_PATHS:
+            # Fail closed: without an account database, nothing is served.
+            auth = getattr(state, "auth", None)
+            user = await find_user(request, auth, path) if auth else None
+            if user is None:
+                return require_login(request, path)
+            request.state.user = user
 
         return await call_next(request)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
         response = await check(request, call_next)
-        response.headers.update(security_headers(request.url.path))
+        response.headers.update(security_headers(request.scope["path"]))
         return response

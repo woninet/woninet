@@ -31,7 +31,7 @@ services:
     # Start on boot and after crashes, but stay stopped if you stop it yourself.
     restart: unless-stopped
 
-    # Persist config.json and woninet.db on the host, in ./data next to this file.
+    # Persist config.json, woninet.db and auth.db on the host, in ./data next to this file.
     volumes:
       - ./data:/data
 

@@ -1,5 +1,8 @@
+import getpass
 import logging
 import socket
+import sqlite3
+import sys
 import threading
 from argparse import Namespace
 from ipaddress import ip_address
@@ -9,12 +12,13 @@ import uvicorn
 from sqlalchemy.exc import OperationalError
 from yaml import safe_load
 
+from woninet.auth.passwords import hash_password, password_problem
+from woninet.auth.store import AuthStore, default_auth_path
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.core.engine import NetworkMonitorCore
 from woninet.exc import DatabaseConnectionFailed
 from woninet.migration import run_migrations
-from woninet.server.security import LOOPBACK_HOSTS, MIN_PASSWORD_LENGTH
-from woninet.settings import get_settings
+from woninet.server.security import LOOPBACK_HOSTS, AuthSettings
 from woninet.utilities.arguments import args
 from woninet.utilities.load_configuration import load_config_json
 from woninet.utilities.logger import get_core_logger
@@ -22,6 +26,8 @@ from woninet.utilities.logger import get_core_logger
 # Global Variables
 LOGGING_YAML_PATH = Path(__file__).parent / "logging.yaml"
 REMOTE_PROBE_IP = "8.8.8.8"
+# The only account until woninet supports several users.
+ADMIN_USER = "admin"
 diagnostics = None
 monitor = None
 config_json_path = None
@@ -310,21 +316,48 @@ def is_loopback(host: str) -> bool:
         return False
 
 
-def check_server_settings(arguments: Namespace, logger: logging.Logger) -> str:
+def auth_database_path(arguments: Namespace) -> Path:
+    """Return the account database path chosen on the command line."""
+    if arguments.auth_db:
+        return Path(arguments.auth_db)
+    return default_auth_path(arguments.config)
+
+
+def read_new_password() -> str:
+    """Read a new password from the terminal, or one line from a pipe."""
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\r\n")
+    password = getpass.getpass("New password: ")
+    if getpass.getpass("Repeat the password: ") != password:
+        raise ValueError("The passwords do not match.")
+    return password
+
+
+def set_admin_password(arguments: Namespace, logger: logging.Logger) -> None:
+    """Create the admin account, or replace its password and end its sessions."""
+    path = auth_database_path(arguments)
+    try:
+        password = read_new_password()
+        problem = password_problem(password, ADMIN_USER)
+        if problem:
+            raise ValueError(problem)
+        AuthStore(path).set_password(ADMIN_USER, hash_password(password))
+    except (KeyboardInterrupt, EOFError):
+        logger.error("No password was set.")
+        raise SystemExit(2) from None
+    except (ValueError, OSError, sqlite3.Error, RuntimeError) as e:
+        logger.error(f"No password was set. {e}")
+        raise SystemExit(2) from None
+    logger.info(f"Password set for user {ADMIN_USER!r} in {path}.")
+
+
+def check_server_settings(arguments: Namespace, logger: logging.Logger) -> AuthSettings:
     """
     Refuse to start an unprotected dashboard.
 
     Returns:
-        str: The dashboard password.
+        AuthSettings: The account database and the session lifetimes.
     """
-    secret = get_settings().woninet_password
-    password = secret.get_secret_value() if secret else ""
-    if len(password) < MIN_PASSWORD_LENGTH:
-        logger.error(
-            f"Set WONINET_PASSWORD (at least {MIN_PASSWORD_LENGTH} characters). Quitting."
-        )
-        raise SystemExit(2)
-
     has_tls = bool(arguments.ssl_certfile and arguments.ssl_keyfile)
     if not is_loopback(arguments.host) and not has_tls:
         logger.error(
@@ -332,7 +365,26 @@ def check_server_settings(arguments: Namespace, logger: logging.Logger) -> str:
         )
         raise SystemExit(2)
 
-    return password
+    path = auth_database_path(arguments)
+    try:
+        # Opening a missing file would create it, so look first.
+        store = AuthStore(path) if path.exists() else None
+        has_account = store is not None and store.has_users()
+    except (OSError, sqlite3.Error, RuntimeError) as e:
+        logger.error(f"Cannot open the account database {path}: {e} Quitting.")
+        raise SystemExit(2) from None
+    if not has_account:
+        logger.error(
+            f"No account found in {path}. Create it with `woninet --set-password`, "
+            "adding the same --config or --auth-db options. Quitting."
+        )
+        raise SystemExit(2)
+
+    return AuthSettings(
+        store=store,
+        idle_seconds=arguments.session_idle_minutes * 60,
+        max_seconds=arguments.session_max_hours * 3600,
+    )
 
 
 def run_server(
@@ -340,7 +392,7 @@ def run_server(
     port: int,
     log_yaml: dict,
     diagnostics: DiagnosticManager,
-    password: str,
+    auth: AuthSettings,
     allowed_hosts: list[str] | None = None,
     ssl_certfile: str | None = None,
     ssl_keyfile: str | None = None,
@@ -355,7 +407,7 @@ def run_server(
     """
     from woninet.server.app import app
 
-    app.state.dashboard_password = password
+    app.state.auth = auth
     hosts = set(LOOPBACK_HOSTS) | {name.lower() for name in allowed_hosts or []}
     # Bandit false positive: this compares addresses and binds nothing.
     if ip not in ("0.0.0.0", "::"):  # nosec B104
@@ -399,7 +451,11 @@ def main() -> None:
     logger = core_logger
     log_yaml = load_logging_yaml(arguments=arguments)
 
-    password = check_server_settings(arguments, core_logger)
+    if arguments.set_password:
+        set_admin_password(arguments, core_logger)
+        return
+
+    auth = check_server_settings(arguments, core_logger)
 
     diagnostics = create_diagnostics()
 
@@ -418,7 +474,7 @@ def main() -> None:
             port=port,
             log_yaml=log_yaml,
             diagnostics=diagnostics,
-            password=password,
+            auth=auth,
             allowed_hosts=arguments.allowed_host,
             ssl_certfile=arguments.ssl_certfile,
             ssl_keyfile=arguments.ssl_keyfile,

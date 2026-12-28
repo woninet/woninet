@@ -1,0 +1,10 @@
+<form class="account" method="post" action="/logout">
+    <span class="account-name" title="Signed in">
+        <i class="fa-solid fa-user"></i>
+        {{ request.state.user.username }}
+    </span>
+    <button type="submit" class="account-logout">
+        <i class="fa-solid fa-right-from-bracket"></i>
+        Log out
+    </button>
+</form>

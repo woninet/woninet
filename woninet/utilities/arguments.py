@@ -1,5 +1,21 @@
 import argparse
 
+# `activity.js` reports every 30 seconds, so shorter times would log out users
+# who are active.
+MIN_IDLE_MINUTES = 5
+
+
+def at_least(minimum: int):
+    """Return a reader for a command-line number with a lower limit."""
+
+    def read(text: str) -> int:
+        value = int(text)
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be {minimum} or more")
+        return value
+
+    return read
+
 
 def args() -> argparse.Namespace:
     """
@@ -44,6 +60,31 @@ configurable alert rules in real time."""
 
     parser.add_argument("--ssl-certfile", help="TLS certificate file (PEM).")
     parser.add_argument("--ssl-keyfile", help="TLS private key file (PEM).")
+
+    parser.add_argument(
+        "--set-password",
+        action="store_true",
+        help="Create the admin account or change its password, then quit.",
+    )
+
+    parser.add_argument(
+        "--auth-db",
+        help="Path to the account database (default: auth.db next to the config file).",
+    )
+
+    parser.add_argument(
+        "--session-idle-minutes",
+        type=at_least(MIN_IDLE_MINUTES),
+        default=30,
+        help="Log out after this time without activity, at least 5 (default: %(default)s).",
+    )
+
+    parser.add_argument(
+        "--session-max-hours",
+        type=at_least(1),
+        default=12,
+        help="Log out this long after logging in (default: %(default)s).",
+    )
 
     parser.add_argument(
         "--logs",

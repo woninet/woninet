@@ -658,3 +658,54 @@ body:has(.notification:not([hidden])) .content {
         grid-template-columns: 1fr;
     }
 }
+
+/* ---------- Account ---------- */
+.account {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 16px 12px 0;
+    border-top: 1px solid rgba(255,255,255,.12);
+    font-size: .85rem;
+}
+
+/* Pages without a status footer still keep the account at the bottom. */
+.nav + .account {
+    margin-top: auto;
+}
+
+.account-name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.account-logout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid rgba(255,255,255,.25);
+    border-radius: 8px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+}
+
+.account-logout:hover {
+    background: rgba(255,255,255,.1);
+}
+
+@media (max-width: 800px) {
+    .account,
+    .nav + .account {
+        flex-direction: row;
+        align-items: center;
+        margin: 0 0 0 auto;
+        padding: 0;
+        border-top: 0;
+    }
+}

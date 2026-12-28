@@ -17,6 +17,7 @@ A local network monitoring system.
 - [Requirements](#requirements)
 - [Quick Start](#quick-start)
 - [Installation](#installation)
+- [Dashboard Login](#dashboard-login)
 - [Configuration](#configuration)
 - [Usage](#usage)
 - [Platform Notes](#platform-notes)
@@ -119,7 +120,13 @@ chmod +x build_docker.sh
 sudo ./build_docker.sh
 ```
 
-The script checks for the `WONINET_PASSWORD` variable in the `.env` file, then runs `docker compose up -d --build` and prints the localhost address to standard output so you can open the web interface in a browser.
+The script builds the image, asks for the dashboard password on the first run, starts the container with `docker compose up -d` and prints the localhost address.
+
+To change the password later:
+
+```shell
+sudo docker compose run --rm woninet --config /data/config.json --set-password
+```
 
 To open Woninet manually, type `http://127.0.0.1:8080` address in the browser.
 
@@ -170,6 +177,37 @@ To open Woninet manually, type `http://127.0.0.1:8080` address in the browser.
    ```
 
    **macOS and Windows:** run `woninet --version` after installation.
+
+## Dashboard Login
+
+The dashboard is protected by a login page. There is one account, `admin`, and there is no sign-up. Create its password before the first start:
+
+```shell
+woninet --set-password
+```
+
+A password needs at least 15 characters. Any characters are allowed, including spaces, so a passphrase of several words works well. Easily guessed passwords are refused. Run the same command again to change or reset the password, which also logs out every session. No restart is needed.
+
+Scripts can pipe the password in, ideally from a secret store so that it does not stay in the shell history:
+
+```shell
+pass show woninet | woninet --set-password
+```
+
+### Where accounts are stored
+
+The password hash (Argon2id) and the login sessions are kept in `auth.db`, a SQLite file next to `config.json`. It is separate from the monitoring database, also when that is PostgreSQL. Only its owner can read it on Linux and macOS. Use `--auth-db` to choose another path, and pass the same `--config` or `--auth-db` options to `--set-password` and to the server.
+
+### Sessions
+
+| Option | Default | Description |
+|---|---|---|
+| `--session-idle-minutes` | `30` | Log out after this time without mouse or keyboard use. At least `5`. An open dashboard that only refreshes itself counts as idle. |
+| `--session-max-hours` | `12` | Log out this long after logging in, even when in use. |
+
+### Failed logins
+
+Each failed login is logged with the user name and client address. After 10 failures within a minute, a client has to wait. An account that keeps failing from many addresses is also slowed down. A browser that has logged in successfully before is not affected by that, so someone guessing the password does not lock you out of it.
 
 ## Configuration
 
@@ -310,21 +348,13 @@ An address can be in one network only, there can be at most 64 networks, and the
 
 ### Environment Variables
 
-For security reasons, Woninet requires a `.env` file containing the dashboard password.
-
-Define the `WONINET_PASSWORD` variable. The dashboard will not start if the `WONINET_PASSWORD` variable is missing or empty.
-
-The `.env` should be kept in the project's root directory.
-
-#### Example
+A `.env` file is optional. It is only needed to keep the PostgreSQL connection URL out of `config.json`:
 
 ```env
-# Required: dashboard password (user name: admin), at least 12 characters.
-WONINET_PASSWORD=change-me-123456
-# Optional: only for PostgreSQL.
-# WONINET_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/woninet_db
+WONINET_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/woninet_db
 ```
 
+The `.env` should be kept in the project's root directory.
 
 ## Usage
 

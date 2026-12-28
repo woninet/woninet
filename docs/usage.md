@@ -8,6 +8,7 @@ This guide explains common ways to run Woninet and how to resolve common issues.
 - [2. Logging](#2-logging)
 - [3. Issues and Troubleshooting](#3-issues-and-troubleshooting)
   - [Serving Woninet on Addresses Other Than Localhost](#serving-woninet-on-addresses-other-than-localhost)
+  - [Login Problems](#login-problems)
   - [Database Migration Troubleshooting](#database-migration-troubleshooting)
   - [ARP Noise Limit](#arp-noise-limit)
   - [Database and Network Synchronization](#database-and-network-synchronization)
@@ -21,7 +22,7 @@ The simplest way to run Woninet is:
 woninet
 ```
 
-Set `WONINET_PASSWORD` first (see the README). The dashboard is then served on `http://127.0.0.1:8080`.
+Create the dashboard password first with `woninet --set-password` (see [Dashboard Login](../README.md#dashboard-login)). The dashboard is then served on `http://127.0.0.1:8080`.
 
 You can enable more verbose output using:
 
@@ -77,6 +78,14 @@ Woninet --host 192.168.10.10 \
 ```
 
 **Note:** Ensure that the certificate is valid for the hostname or IP address used to access Woninet. Self-signed certificates may trigger browser security warnings unless explicitly trusted.
+
+## Login Problems
+
+| Message | Cause and solution |
+|---|---|
+| `No account found in ... Quitting.` | Run `woninet --set-password` with the same `--config` or `--auth-db` options as the server. |
+| `Wrong user name or password.` | The user name is `admin`. Reset the password with `woninet --set-password`. |
+| `Too many failed logins.` | Wait for the time shown. Restarting Woninet also clears the count. |
 
 ## Database Migration Troubleshooting
 
