@@ -145,6 +145,10 @@ class HostStatus:
 
 @dataclass(frozen=True)
 class ScanResult:
+    """
+    Represents the outcome of a network scan for a device.
+    """
+
     device: Device | None
     latency: float | None
     packet_loss: float | None
@@ -153,6 +157,10 @@ class ScanResult:
 
 @dataclass(frozen=True)
 class PingResult:
+    """
+    Represents the measurements returned by an ICMP ping.
+    """
+
     avg_rtt: float | None
     packet_loss: float | None
     jitter: float | None

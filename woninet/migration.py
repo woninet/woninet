@@ -26,6 +26,17 @@ core_logger = getLogger("core")
 
 
 def _get_database_url(config_path: str) -> str:
+    """
+    Return the database URL or path based on the database engine
+    (Path for SQLite, and connection URL for PostgreSQL).
+
+    Args:
+        config_path (str): Path to the config file to load.
+
+    Raises:
+        TypeError: If the database engine is missing or invalid.
+        ValueError: If the database path is missing or unsupported.
+    """
     config = load_config_json(config_path)
     database_config = config.get("database")
 
@@ -62,6 +73,17 @@ def _get_primary_key_positions(
     inspector: Inspector,
     table: str,
 ) -> dict[str, int]:
+    """
+    Map each primary-key column to its one-based constraint position.
+
+    Args:
+        inspector: SQLAlchemy inspector used to reflect the table constraint.
+        table: Name of the table whose primary-key constraint is inspected.
+
+    Returns:
+        A mapping from primary-key column names to their positions in the
+        constraint, starting at 1.
+    """
     constraint = inspector.get_pk_constraint(table)
 
     return {
@@ -94,6 +116,10 @@ def _type_name(type_: object) -> str:
 
 
 def is_woninet_v2_3_0_valid(inspector: Inspector) -> bool:
+    """
+    Check whether the existing database schema matches the Woninet database
+    from v2.3.0.
+    """
     tables = [
         table for table in inspector.get_table_names() if table != "alembic_version"
     ]
@@ -260,6 +286,24 @@ def build_alembic_config(database_url: str) -> Config:
 
 
 def run_migrations(config_path: str) -> None:
+    """
+    Stamp and/or migrate the database when necessary.
+
+    `run_migrations()` stamps databases validated against the
+    Woninet v2.3.0 schema with the baseline revision, then
+    migrates them to the latest revision.
+    On fresh starts, when no database exists, it creates the
+    database and applies all migrations.
+
+    Args:
+        config_path (str): Path to the config file to load.
+
+    Raises:
+        RuntimeError: If the existing database schema does not
+            match the Woninet v2.3.0 schema, or if the existing
+            database contains an unknown or multiple Alembic
+            revisions.
+    """
     database_url = _get_database_url(config_path)
     config = build_alembic_config(database_url)
 
