@@ -366,9 +366,11 @@ See the [usage guide](https://github.com/woninet/woninet/blob/main/docs/usage.md
 |---|---|---|
 | Linux | `icmplib` (recommended) or system `ping` (fallback) | `cap_net_raw` on the interpreter, or root |
 | macOS | Untested | Untested |
-| Windows | Untested | Untested |
+| Windows | `icmplib` (recommended) or system `ping` (fallback) | Untested |
 
-Woninet has been developed and tested on Linux. macOS and Windows have not been tested, so installation and behavior on those platforms are not guaranteed. Feedback and bug reports from users on these systems are welcome.
+Woninet has been developed and tested on Linux. macOS and Windows have not been extensively tested, so installation and behavior on those platforms are not guaranteed. Feedback and bug reports from users on these systems are welcome.
+
+**Windows Python compatibility:** When using Psycopg's binary distribution, use standard CPython. Free-threaded Python builds (identified by the `t` ABI tag, such as `cp314t`) may not have compatible `psycopg-binary` wheels available. If installation fails with a `psycopg-binary` distribution error, check your Python build and consider using standard CPython instead.
 
 Docker deployment is available on Linux only.
 
