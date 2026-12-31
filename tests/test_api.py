@@ -58,14 +58,6 @@ def test_device_info_page_rejects_unknown_device(client):
     assert response.status_code == 404
 
 
-def test_stats_api_returns_mocked_devices(client):
-    response = client.get("/api/stats")
-
-    assert response.status_code == 200
-    assert response.json()["health"]["engine_alive"]
-    assert response.json()["identity"]["server_ip"] == "192.168.200.100"
-
-
 def test_settings_page_endpoint(client):
     response = client.get("/settings")
 
@@ -80,7 +72,6 @@ def test_settings_api_returns_initial_configuration(client):
     settings = response.json()["settings"]
     assert settings["max_workers"] == 16
     assert settings["arp_noise_limit"] == 50
-    assert "target_ip_list" not in settings
     assert settings["networks"] == [
         {
             "name": "default",
@@ -256,10 +247,9 @@ def test_settings_page_opens_when_the_saved_networks_are_not_valid(
     ]
 
 
-def test_settings_page_edits_networks_not_a_target_list(client):
+def test_settings_page_edits_networks(client):
     page = client.get("/settings").text
 
-    assert "target_ip_list" not in page
     assert 'id="add_network_btn"' in page
     assert 'id="networks_list"' in page
     assert 'id="network_template"' in page

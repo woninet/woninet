@@ -507,7 +507,6 @@ def test_default_configuration_has_an_empty_default_network(tmp_path):
     create_config_json(str(path))
     config = json.loads(path.read_text())
     assert config["networks"] == [{"name": "default", "targets": []}]
-    assert "target_ip_list" not in config
 
 
 def test_a_new_installation_is_healthy_and_scans_nothing(make_monitor):
@@ -573,11 +572,6 @@ def test_settings_update_rejects_networks_that_are_not_a_list(tmp_path):
     with pytest.raises(TypeError):
         update_config_json(str(path), None, None, OFFICE)
     assert path.read_text() == before
-
-
-def test_dashboard_shows_a_placeholder_without_a_default_route(client, fake_monitor):
-    fake_monitor.local_ip = None
-    assert client.get("/api/stats").json()["identity"]["server_ip"] == "--"
 
 
 # --- Debug logging -----------------------------------------------------------

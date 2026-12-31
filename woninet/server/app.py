@@ -15,7 +15,6 @@ from woninet.server.routes.api.alerts import router as alerts_api
 from woninet.server.routes.api.devices import router as devices_api
 from woninet.server.routes.api.health import router as health_api
 from woninet.server.routes.api.settings import router as settings_api
-from woninet.server.routes.api.stats import router as stats_api
 from woninet.server.routes.page.about import router as about_page
 from woninet.server.routes.page.alerts import router as alerts_page
 from woninet.server.routes.page.auth import router as auth_router
@@ -82,7 +81,6 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Routes
 app.include_router(auth_router)
 app.include_router(devices_api)
-app.include_router(stats_api)
 app.include_router(alerts_api)
 app.include_router(health_api)
 app.include_router(settings_api)

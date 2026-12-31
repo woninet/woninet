@@ -20,6 +20,7 @@ from woninet.auth.store import AuthStore
 from woninet.auth.throttle import LoginThrottle
 from woninet.core import collectors
 from woninet.core.models import Device, MetricRecord, PingResult
+from woninet.database.tables import MetricTable
 from woninet.server.app import app
 from woninet.server.security import AuthSettings
 from woninet.utilities import arguments
@@ -114,7 +115,6 @@ def known_device(monitor, ip="192.0.2.10", mac="aa:aa:aa:aa:aa:aa"):
         "/",
         "/api/devices",
         "/api/settings",
-        "/api/stats",
         "/api/health",
         "/docs",
         "/openapi.json",
@@ -143,12 +143,12 @@ def test_login_page_needs_no_session(anonymous, path):
 
 
 def test_host_header_cannot_make_a_path_public(anonymous):
-    response = anonymous.get("/api/stats", headers={"Host": "127.0.0.1/login?"})
+    response = anonymous.get("/api/devices", headers={"Host": "127.0.0.1/login?"})
     assert response.status_code in (400, 401)
 
 
 def test_basic_authentication_is_no_longer_accepted(anonymous):
-    response = anonymous.get("/api/stats", auth=("admin", PASSWORD))
+    response = anonymous.get("/api/devices", auth=("admin", PASSWORD))
     assert response.status_code == 401
     assert "www-authenticate" not in response.headers
 
@@ -161,7 +161,7 @@ def test_login_starts_a_session(anonymous):
     assert "httponly" in cookie
     assert "samesite=strict" in cookie
     assert "secure" not in cookie
-    assert anonymous.get("/api/stats").status_code == 200
+    assert anonymous.get("/api/devices").status_code == 200
 
 
 def test_cookie_is_secure_over_tls(monitor, auth):
@@ -169,7 +169,7 @@ def test_cookie_is_secure_over_tls(monitor, auth):
     cookie = log_in(client).headers["set-cookie"]
     assert cookie.startswith("__Host-woninet_session=")
     assert "; secure" in cookie.lower()
-    assert client.get("/api/stats").status_code == 200
+    assert client.get("/api/devices").status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -277,12 +277,12 @@ def test_logout_ends_the_session(client):
     assert response.headers["location"] == "/login"
     # The server forgot the session, so a copied cookie is useless too.
     client.cookies.set("woninet_session", token)
-    assert client.get("/api/stats").status_code == 401
+    assert client.get("/api/devices").status_code == 401
 
 
 def test_new_password_ends_all_sessions(client, auth):
     auth.store.set_password("admin", hash_password("another-long-passphrase"))
-    assert client.get("/api/stats").status_code == 401
+    assert client.get("/api/devices").status_code == 401
 
 
 @pytest.fixture
@@ -295,9 +295,9 @@ def clock(monkeypatch):
 def test_polling_does_not_keep_a_session_alive(clock, client):
     for _ in range(3):
         clock[0] += 9 * 60
-        assert client.get("/api/stats").status_code == 200
+        assert client.get("/api/devices").status_code == 200
     clock[0] += 4 * 60  # 31 minutes without user activity
-    assert client.get("/api/stats").status_code == 401
+    assert client.get("/api/devices").status_code == 401
 
 
 def test_user_activity_keeps_a_session_alive_until_its_maximum(clock, client):
@@ -306,7 +306,7 @@ def test_user_activity_keeps_a_session_alive_until_its_maximum(clock, client):
         clock[0] += 20 * 60
         assert client.post("/api/auth/activity").status_code == 204
     clock[0] = start + 12 * 3600
-    assert client.get("/api/stats").status_code == 401
+    assert client.get("/api/devices").status_code == 401
 
 
 def test_session_tokens_are_not_stored(client, auth):
@@ -393,7 +393,7 @@ def test_listening_beyond_localhost_needs_tls(tmp_path):
 
 
 def test_unknown_host_header_is_rejected(client):
-    response = client.get("/api/stats", headers={"Host": "attacker.example"})
+    response = client.get("/api/devices", headers={"Host": "attacker.example"})
     assert response.status_code == 400
 
 
@@ -403,7 +403,7 @@ def test_cross_origin_login_is_rejected(anonymous):
 
 def test_cross_origin_logout_is_rejected(client):
     assert client.post("/logout", headers=EVIL).status_code == 403
-    assert client.get("/api/stats").status_code == 200
+    assert client.get("/api/devices").status_code == 200
 
 
 def test_cross_origin_change_is_rejected(client):
@@ -531,4 +531,5 @@ def test_old_metrics_are_pruned(monitor):
             )
         )
     monitor.prune_availability_and_metrics()
-    assert monitor.count_resources()[1] == 1
+    with monitor.storage.session_factory() as session:
+        assert session.query(MetricTable).count() == 1

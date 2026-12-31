@@ -1,4 +1,4 @@
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -91,12 +91,6 @@ class DatabaseEngine:
             raise DatabaseConnectionFailed(
                 f"Could not connect to database at {host}:{port}"
             )
-
-    def get_database_engine(self) -> Engine:
-        """
-        Return the SQLAlchemy Engine instance.
-        """
-        return self.engine
 
     def get_session_factory(self) -> sessionmaker[Session]:
         """

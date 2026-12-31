@@ -1,5 +1,4 @@
 import copy
-from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +13,6 @@ from woninet.server.app import app
 from woninet.server.dependencies import require_configurable_monitor, require_monitor
 from woninet.server.security import AuthSettings
 
-_start_uptime = datetime.now()
 TEST_PASSWORD = "test-password-123"
 
 TEST_DEVICES = [
@@ -136,20 +134,8 @@ class FakeMonitor:
             [],
         )
 
-    def count_resources(self):
-        return (len(self.devices), 0)
-
     def is_healthy(self):
         return True
-
-    def is_alive(self):
-        return True
-
-    def database_health(self):
-        return {"connection": "ok", "schema": "ok"}
-
-    def uptime(self):
-        return (datetime.now() - _start_uptime).seconds
 
     def _filtered_alert_events(self, ip: str | None, event_type: str | None):
         return [

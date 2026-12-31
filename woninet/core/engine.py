@@ -7,8 +7,6 @@ from datetime import time as dt_time
 from typing import Any, Literal
 
 from icmplib import SocketAddressError, SocketPermissionError, ping
-from sqlalchemy import inspect, text
-from sqlalchemy.exc import SQLAlchemyError
 
 from woninet.core.address_moves import find_address_moves
 from woninet.core.alerts import AlertEngine, AlertRule
@@ -17,7 +15,6 @@ from woninet.core.diagnostic import DiagnosticManager
 from woninet.core.models import Device, MetricRecord, Network
 from woninet.core.storage import StorageEngine
 from woninet.database.engine import DatabaseEngine
-from woninet.database.tables import AlertEventTable
 from woninet.exc import PingUtilityNotFound
 from woninet.utilities.config_file import convert_legacy_targets
 from woninet.utilities.detect_gateway import get_default_gateway
@@ -139,7 +136,6 @@ class NetworkMonitorCore:
                 diagnostics=self.diagnostics,
             )
             self.database_engine.init_db()
-            self._engine = self.database_engine.get_database_engine()
             self.session_factory = self.database_engine.get_session_factory()
         except Exception:
             self.diagnostics.add_issue(
@@ -344,12 +340,6 @@ class NetworkMonitorCore:
         for device in scanned:
             if device.ip in left and device.reachable:
                 self.storage.store_device(device)
-
-    def is_alive(self) -> bool:
-        """
-        Return the running state of monitor.
-        """
-        return self._running
 
     def is_healthy(self) -> bool:
         """
@@ -571,28 +561,6 @@ class NetworkMonitorCore:
 
         self.storage.mark_offline_devices(now - timedelta(hours=1))
 
-    def get_device_info(
-        self, ip: str
-    ) -> tuple[Device | None, dict[str, str] | None, list[AlertEventTable]]:
-        """
-        Retrieve device information and related alert data for a given IP address.
-
-        Args:
-            ip (str): IP address of the device to search for.
-
-        Returns:
-            tuple[Device|None,dict[str,str]|None,list[AlertEventTable]]:
-                A tuple containing
-
-                1. The found device, or `None` if no device exists for the given IP.
-                2. The current alert state as `(metric_name, value)`, or `None` if no state exists.
-                3. The last 10 alert events for the device, or an empty list if none exist.
-        """
-        device_info = self.storage.fetch_device_info(ip=ip)
-        device_alert_state = self.storage.get_device_alert_state(ip=ip)
-        recent_device_alert_events = self.storage.get_recent_device_alert_events(ip=ip)
-        return (device_info, device_alert_state, recent_device_alert_events)
-
     def device_exists(self, ip: str) -> bool:
         """
         Return boolean indicating if device exists for a given IP address.
@@ -646,12 +614,6 @@ class NetworkMonitorCore:
                 If None, include all event types.
         """
         return self.storage.count_alert_events(ip=ip, event_type=event_type)
-
-    def count_resources(self) -> tuple[int, int]:
-        """
-        Return number of devices and metrics in the history.
-        """
-        return self.storage.count_devices_and_metrics()
 
     def submit_to_history(self, device: str, metrics: list[MetricRecord]) -> None:
         """
@@ -902,41 +864,6 @@ class NetworkMonitorCore:
         (e.g., `SQLite` or `PostgreSQL`).
         """
         return self.database_type
-
-    def database_health(self) -> dict[str, str]:
-        """
-        Check the health status of the database.
-
-        Returns:
-            dict[str,str]: A dictionary with two keys
-
-            - 'connection': 'ok' if executing `SELECT 1` succeeds, otherwise 'error'.
-            - 'schema': 'ok' if database table inspection succeeds, otherwise 'error'.
-            If the database connection fails, this value is 'unknown'.
-        """
-        result = {
-            "connection": "error",
-            "schema": "unknown",
-        }
-        try:
-            # Check connection
-            with self._engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            result["connection"] = "ok"
-
-            # Check tables existence
-            inspect_engine = inspect(self._engine)
-            tables = inspect_engine.get_table_names()
-            required = {"devices", "metrics"}
-            if required.issubset(set(tables)):
-                result["schema"] = "ok"
-            else:
-                result["schema"] = "error"
-        except SQLAlchemyError:
-            # Keep default values
-            pass
-
-        return result
 
     def check_ping_preference(self) -> None:
         """

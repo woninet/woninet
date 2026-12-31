@@ -89,21 +89,6 @@ class StorageEngine:
             repo = DeviceRepository(session)
             return repo.fetch_device(ip)
 
-    def count_devices_and_metrics(self) -> tuple[int, int]:
-        """
-        Return number of devices and metrics in the database.
-
-        Returns:
-            tuple[int,int]: Number of devices and metrics in the database.
-        """
-        with self.session_factory() as session:
-            device_repo = DeviceRepository(session)
-            metric_repo = MetricRepository(session)
-            return (
-                device_repo.count_devices(),
-                metric_repo.count_metrics(),
-            )
-
     def mark_offline_devices(self, last_seen: datetime):
         """
         Mark devices that have not been seen since `last_seen` as offline.
@@ -135,17 +120,6 @@ class StorageEngine:
             deleted = MetricRepository(session).delete_older_than(cutoff)
             session.commit()
             return deleted
-
-    def list_metric_history(self) -> list[MetricRecord]:
-        """
-        Return stored metric history.
-
-        Returns:
-            list[MetricRecord]: Metric records retrieved from the database.
-        """
-        with self.session_factory() as session:
-            repo = MetricRepository(session)
-            return repo.fetch_metrics()
 
     def get_or_create_alert_state(
         self, ip: str, metric: str, consecutive_checks: int
@@ -181,14 +155,6 @@ class StorageEngine:
             repo = AlertStateRepository(session=session)
             repo.update(state=state)
             session.commit()
-
-    def get_device_alert_state(self, ip: str) -> dict[str, str] | None:
-        """
-        Return alert state of a device for a given IP address.
-        """
-        with self.session_factory() as session:
-            repo = AlertStateRepository(session)
-            return repo.fetch_alert_state(ip=ip)
 
     def delete_alert_state(self, state: AlertStateTable) -> None:
         """
@@ -236,14 +202,6 @@ class StorageEngine:
             return repo.fetch_recent_alert_events(
                 limit=limit, offset=offset, ip=ip, event_type=event_type
             )
-
-    def get_recent_device_alert_events(self, ip: str) -> list[AlertEventTable]:
-        """
-        Return recent alert events of a device for a given IP address.
-        """
-        with self.session_factory() as session:
-            repo = AlertEventRepository(session=session)
-            return repo.fetch_recent_device_alert_events(ip=ip)
 
     def count_alert_events(
         self, ip: str, event_type: Literal["trigger", "recover"]

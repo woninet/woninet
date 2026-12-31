@@ -43,29 +43,6 @@ class MetricRepository:
             )
         )
 
-    def fetch_metrics(self) -> list[MetricRecord]:
-        """
-        Return all metric records from database.
-
-        Returns:
-            list[MetricRecord]: A list of `MetricRecord` instances from `MetricTable` in the database.
-        """
-        rows = self.session.query(MetricTable).all()
-        result = []
-        for row in rows:
-            metric = MetricTable(
-                device_ip=row.device_ip, metric=row.metric, value=row.value
-            )
-            result.append(metric)
-        return result
-
-    def remove_db_metrics(self) -> None:
-        """
-        Remove all rows from the `MetricTable`.
-        """
-        self.session.query(MetricTable).delete()
-        self.session.commit()
-
     def delete_older_than(self, cutoff: datetime) -> int:
         """
         Delete metrics recorded before the cutoff.
@@ -78,13 +55,3 @@ class MetricRepository:
             .filter(MetricTable.timestamp < cutoff)
             .delete(synchronize_session=False)
         )
-
-    def count_metrics(self) -> int:
-        """
-        Return the number of metrics in the database.
-
-        Returns:
-            int: Number of metrics in the database.
-        """
-        total = self.session.query(MetricTable).count()
-        return total

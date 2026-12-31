@@ -1,5 +1,6 @@
 from woninet.core.models import Device, MetricRecord
 from woninet.core.storage import StorageEngine
+from woninet.database.tables import MetricTable
 
 
 def test_storage_engine_persists_device(db_session):
@@ -18,7 +19,7 @@ def test_storage_engine_persists_metric(db_session):
     metric = MetricRecord(device_ip="192.168.1.10", metric="latency", value="20")
 
     storage.store_metric(metric)
-    result = storage.list_metric_history()
+    result = db_session.query(MetricTable).all()
 
-    assert result is not None
+    assert len(result) == 1
     assert result[0].device_ip == "192.168.1.10"

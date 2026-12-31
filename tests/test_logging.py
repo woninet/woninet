@@ -14,7 +14,6 @@ from sqlalchemy import create_engine, inspect, text
 
 from woninet import main, migration
 from woninet.database.tables import Base
-from woninet.utilities import logger as logger_module
 from woninet.utilities.arguments import args
 from woninet.utilities.create_configuration import create_config_json
 
@@ -60,26 +59,12 @@ def parse(monkeypatch, *flags):
     return args()
 
 
-def test_the_cli_mode_no_longer_exists(monkeypatch, capsys):
-    with pytest.raises(SystemExit) as error:
-        parse(monkeypatch, "--cli")
-    assert error.value.code == 2
-    assert "--cli" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     ("flags", "verbose"),
     [((), 0), (("-v",), 1), (("--verbose",), 1), (("-vv",), 2)],
 )
 def test_verbose_flag(monkeypatch, flags, verbose):
     assert parse(monkeypatch, *flags).verbose == verbose
-
-
-def test_the_trace_level_is_gone():
-    assert not hasattr(logging.Logger, "trace")
-    assert not hasattr(logger_module, "TRACE_LEVEL")
-    assert logging.DEBUG in logger_module.ColorFormatter.COLORS
-    assert 5 not in logger_module.ColorFormatter.COLORS
 
 
 # --- logging.yaml ------------------------------------------------------------

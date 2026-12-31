@@ -185,16 +185,6 @@ class DeviceRepository:
             return device
         return None
 
-    def count_devices(self) -> int:
-        """
-        Return the number of existing devices in the database.
-
-        Returns:
-            int: Number of devices in the database.
-        """
-        total = self.session.query(DeviceTable).count()
-        return total
-
     def mark_offline_devices(self, last_seen: datetime):
         """
         Mark devices that have not been seen since `last_seen` as offline by
