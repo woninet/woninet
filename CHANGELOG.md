@@ -4,6 +4,77 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [3.0.0] - 2027-01-01
+
+### Added
+
+- Implemented `Alembic` version `1.20.1` for database migrations and added a baseline migration version to support databases from Woninet v2.3.0.
+- Added `scripts/new_migration.py` to create migrations without requiring `alembic.ini`.
+- Added `argon2-cffi` version `v25.1.0` to dependencies.
+- Added a dedicated `security` log level.
+- Added a warning notification when the targets field is empty.
+- Allowed users to control database retention time through the settings page.
+- Added tests for security regressions, alert event filtering, MAC tracking, config file migration, `networks`-related issues, logging configuration, and log messages.
+- Added logging for Alembic migration failures, device availability changes, monitor creation, networks and their attributes, retention cleanup, saved settings, the start and stop of the scan worker, and logins, failed logins and logouts.
+
+### Changed
+
+- Replaced the `target_ip_list` configuration option with the new `networks` setting. `networks` is now the only way to configure targets.
+- Allowed automatic application restart after updating settings, if monitor's state is `degraded`.
+- Self-hosted fonts and icons with their licenses instead of fetching them online.
+- Moved `load_config_json()` to the utilities directory.
+- Changed the initial level of the `core_logic` to `INFO`.
+- Updated the `FastAPI` package from version `0.136` to `0.167`.
+- Updated the `FastAPI Swagger` package from version `0.4.64` to `0.4.68`.
+- Updated the `Uvicorn` package from version `0.44` to `0.56`.
+- Updated the `SQLAlchemy` package from version `2.0.46` to `2.0.59`.
+- Updated the `Psycopg` package from version `3.3.8` to `3.3.10`.
+- Updated the `PyYAML` package from version `6.0.3` to `6.0.4`.
+- Updated the `Pydantic Settings` package from version `2.16.2` to `2.16.4`.
+- Updated the `Python Multipart` package from version `0.0.32` to `0.0.34`.
+- Updated the `Ruff` package from version `0.15` to `0.17`.
+- Updated the `Pytest` package from version `9.1` to `9.2`.
+- Updated the `HTTPX2` package from version `2.16.0` to `2.18.1`.
+
+### Removed
+
+- Removed `--cli` option, `MonitorManager.wait()` and `NetworkMonitorCore.wait()`.
+- Removed support for the positional CLI arguments.
+- Removed the redundant `SubnetEnumerator` class.
+- Removed the `TRACE` logging level.
+
+### Fixed
+
+- Added settings validation before saving.
+- Recorded an alert when a known host goes down.
+- Moved alert event filtering to the server to apply filtering to all events.
+- Assigned Jitter when fetching a device from the database.
+- Updated `Build_docker.sh` to print the localhost address, and validate the existence of `auth.db`.
+- Evaluated `last_seen` for devices once per hour to mark them as offline when necessary.
+- Fixed an issue involving packet loss in fallback mode, to prevent `System ping` from reporting a high packet loss rate.
+- Disabled the Next Button on the alerts page, when no results are returned.
+
+### Security
+
+- Bound the default host to localhost, added an optional `--host` flag, and added TLS requirement for remote access.
+- Added a login page and a log out button to the web dashboard.
+- Added Host and origin validation.
+- Added server-side sessions with idle and maximum lifetimes (`--session-idle-minutes`, `--session-max-hours`).
+- Added new options: `--set-password` to store password as an Argon2id hash and `--auth-db` to provide the authentication database.
+- Failed logins are limited per account as well as per client address.
+- Added security-related browser headers such as `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, etc.
+- Changed the application restart method from `GET` to `POST`.
+- Restricted documentation links that do not start with the `https://` scheme.
+- Tracked device MAC changes across IP address changes while maintaining unique IPs and supporting shared MAC addresses
+
+**Note:** Starting with this version, database migrations are handled through Alembic. Database schemas from version 2.3.0 onward will be supported.
+
+**Note 2:** Back up your database before updating to a new release.
+
+**Note 3:** Read the `Known Issues` section in `README.md` before updating to a new release.
+
+---
+
 ## [2.3.0] - 2026-11-20
 
 ### Added
