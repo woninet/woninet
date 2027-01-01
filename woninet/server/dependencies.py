@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from fastapi import HTTPException, status
 
 
@@ -39,6 +40,24 @@ def require_monitor():
     monitor = get_monitor_gracefully()
 
     if not monitor.is_healthy():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Monitor is not initialized.",
+        )
+
+    return monitor
+
+
+def require_configurable_monitor():
+    """
+    Return the monitor even when degraded, so bad settings can be repaired.
+
+    Raises:
+        HTTPException: If no monitor instance exists.
+    """
+    monitor = get_monitor_gracefully()
+
+    if monitor is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Monitor is not initialized.",

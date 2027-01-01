@@ -1,17 +1,17 @@
 import logging
 from sys import stdout
+from typing import ClassVar
 
-# Trace level definition
-TRACE_LEVEL = 5
-logging.addLevelName(TRACE_LEVEL, "TRACE")
-
-
-def trace(self, msg, *args, **kwargs) -> None:
-    if self.isEnabledFor(TRACE_LEVEL):
-        self._log(TRACE_LEVEL, msg, args, **kwargs)
+SECURITY_LEVEL = 45
+logging.addLevelName(SECURITY_LEVEL, "SECURITY")
 
 
-logging.Logger.trace = trace
+def security(self, msg, *args, **kwargs) -> None:
+    if self.isEnabledFor(SECURITY_LEVEL):
+        self._log(SECURITY_LEVEL, msg, args, **kwargs)
+
+
+logging.Logger.security = security
 
 
 class ColorFormatter(logging.Formatter):
@@ -21,15 +21,15 @@ class ColorFormatter(logging.Formatter):
     interactive terminal.
     """
 
-    COLORS = {
-        TRACE_LEVEL: "\033[34m",
+    COLORS: ClassVar[dict[int, str]] = {
         logging.DEBUG: "\033[36m",
         logging.INFO: "\033[32m",
         logging.WARNING: "\033[33m",
         logging.ERROR: "\033[31m",
+        SECURITY_LEVEL: "\033[31m",
         logging.CRITICAL: "\033[1;31m",
     }
-    RESET = "\033[0m"
+    RESET: ClassVar[str] = "\033[0m"
 
     def formatMessage(self, record) -> str:
         # Only colorize output if writing to an interactive terminal

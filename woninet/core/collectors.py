@@ -1,13 +1,23 @@
-import re
 import logging
 import platform
+import re
 import subprocess
-from typing import Generator, Any
-from icmplib import ping, SocketPermissionError, SocketAddressError
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from woninet.core.models import Device, MetricRecord, HostStatus, ScanResult
-from woninet.utilities.ping import system_ping
+from typing import Any
+
+from icmplib import SocketAddressError, SocketPermissionError, ping
+
+from woninet.core.models import (
+    Device,
+    HostStatus,
+    MetricRecord,
+    PingResult,
+    ScanResult,
+)
 from woninet.exc import PingUtilityNotFound
+from woninet.utilities.local_addresses import find_local_addresses
+from woninet.utilities.ping import system_ping
 
 core_logger = logging.getLogger("core")
 ping_method = "icmplib"
@@ -48,11 +58,12 @@ def get_arp_mac(ip: str) -> str | None:
 
 def detect_host(
     target_ip: str,
-    source_ip: str,
+    source_ip: str | None = None,
     timeout: float = 1.0,
     stop_event=None,
     arp_noise_limit: float = 300.0,
-    arp_table: dict[str, str] = None,
+    arp_table: dict[str, str] | None = None,
+    local_addresses: frozenset[str] = frozenset(),
 ) -> HostStatus | None:
     """
     Combined ARP + ICMP detection for accurate device status.
@@ -65,20 +76,23 @@ def detect_host(
 
     Args:
         target_ip: IP address of the host to scan.
-        source_ip: Source IP address used to send packets.
+        source_ip: Source IP address used to send packets, or `None` to let the
+            operating system choose it from the routing table.
         timeout: Timeout for ICMP scan.
         stop_event: Event used to control the monitoring life cycle.
         arp_noise_limit: Threshold above which ARP fluctuations are treated as noise.
         arp_table: Dictionary of ARP table containing IP addresses and the related
             MAC addresses.
+        local_addresses: Addresses of this machine, which are never probed.
 
     Returns:
         HostStatus|None: A `HostStatus` instance if the stop event is not triggered; otherwise, None.
     """
     status = HostStatus(ip=target_ip)
 
-    # Skip source ip to prevent confusion.
-    if target_ip == source_ip:
+    # Skip this machine's own addresses: they always answer and say nothing
+    # about the network.
+    if target_ip == source_ip or target_ip in local_addresses:
         status.exists = False
         status.reachable = False
         status.mac = None
@@ -97,6 +111,8 @@ def detect_host(
 
     # ICMP check
     global ping_method
+    # icmplib reports loss as a ratio (0-1); system_ping already reports percent.
+    loss_scale = 1.0
     try:
         if ping_method == "icmplib":
             response = ping(
@@ -107,12 +123,14 @@ def detect_host(
                 privileged=True,
                 interval=1,
             )
+            loss_scale = 100.0
         else:
             response = system_ping(
                 address=target_ip.strip(),
                 timeout=timeout,
                 count=2,
                 interval=1,
+                source=source_ip,
             )
         if stop_event and stop_event.is_set():
             return None
@@ -123,6 +141,7 @@ def detect_host(
                 timeout=timeout,
                 count=2,
                 interval=1,
+                source=source_ip,
             )
             ping_method = "system_ping"
         except PingUtilityNotFound:
@@ -133,11 +152,11 @@ def detect_host(
         core_logger.error(
             f"Error during ICMP ping at detect_host function, to {target_ip}: {e}"
         )
-        response = 0
+        response = PingResult(0, 0.0, 0.0)
 
     status.latency = response.avg_rtt
     status.jitter = response.jitter
-    status.packet_loss = response.packet_loss * 100
+    status.packet_loss = response.packet_loss * loss_scale
     latency: float = status.latency
     if latency == 0:
         # Latency 0 means device is offline.
@@ -196,20 +215,46 @@ class PingCollector(BaseCollector):
     def collect(
         self,
         candidate_devices: dict[str, Device],
-        local_ip: str,
+        local_ip: str | None,
         device_records: list[Device],
         stop_event=None,
         arp_noise_limit: float = 300.0,
         max_thread_workers: int = 4,
+        sources: dict[str, str] | None = None,
     ) -> Generator[ScanResult, Any, None]:
         """
         For each device:
             - Use ARP + ICMP to determine existence and reachability.
             - Update Device fields.
             - Record latency metric only when reachable and latency is sane.
+
+        Addresses that belong to this machine are never probed.
+
+        Args:
+            candidate_devices: Devices to scan, keyed by IP address.
+            local_ip: Address found by the default route lookup, or `None`.
+                It is only used to skip this machine, never as a source.
+            device_records: Devices already stored in the database.
+            stop_event: Event used to control the monitoring life cycle.
+            arp_noise_limit: Threshold above which ARP fluctuations are treated as noise.
+            max_thread_workers: Number of probes sent at the same time.
+            sources: Source address to send probes from, keyed by target IP
+                address. A target without an entry is probed from the address
+                that the operating system chooses.
         """
         if stop_event and stop_event.is_set():
             yield ()
+
+        sources = sources or {}
+        local_addresses = find_local_addresses(candidate_devices)
+        if local_ip:
+            local_addresses |= {local_ip}
+        skipped = [ip for ip in candidate_devices if ip in local_addresses]
+        if skipped:
+            core_logger.debug(f"Skipping addresses of this machine: {skipped}")
+            candidate_devices = {
+                ip: dev for ip, dev in candidate_devices.items() if ip not in skipped
+            }
 
         arp_table = read_arp_table()
 
@@ -219,11 +264,12 @@ class PingCollector(BaseCollector):
             try:
                 status = detect_host(
                     target_ip=ip,
-                    source_ip=local_ip,
+                    source_ip=sources.get(ip),
                     timeout=1.0,
                     stop_event=stop_event,
                     arp_noise_limit=arp_noise_limit,
                     arp_table=arp_table,
+                    local_addresses=local_addresses,
                 )
             except (PermissionError, SocketPermissionError):
                 raise
@@ -250,18 +296,9 @@ class PingCollector(BaseCollector):
                 device_record.ip == dev.ip for device_record in device_records
             )
 
-            if dev.reachable:
-                core_logger.debug(
-                    f"Device {ip}: \tUP,\t MAC={dev.mac}, latency={dev.latency:.2f} ms"
-                )
-            elif is_known:
-                core_logger.trace(
-                    f"Device {ip}: \tDOWN,\t MAC={dev.mac}, latency=OFFLINE"
-                )
-            else:
-                core_logger.trace(
-                    f"Device {ip}: \tABSENT,\t MAC={dev.mac}, latency=OFFLINE"
-                )
+            # A known device that stops answering is total loss, so alerts fire.
+            if is_known and not dev.reachable:
+                dev.packet_loss = 100.0
 
             recorded_metrics = [
                 MetricRecord(ip, "latency", dev.latency),
@@ -301,12 +338,7 @@ class PingCollector(BaseCollector):
                         latency_metric.value if latency_metric.value != 0 else None
                     )
                     packet_loss_metric.value = (
-                        packet_loss_metric.value
-                        if (
-                            future_device is not None
-                            and latency_metric.value is not None
-                        )
-                        else None
+                        packet_loss_metric.value if future_device is not None else None
                     )
                     jitter_metric.value = (
                         jitter_metric.value

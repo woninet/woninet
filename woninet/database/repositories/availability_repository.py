@@ -1,8 +1,10 @@
 from datetime import date, datetime
+
 from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
+
 from woninet.database.tables import AvailabilityTable
 
 

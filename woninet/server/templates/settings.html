@@ -3,9 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>woninet Settings</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+    <title>Settings | Woninet</title>
+    <link rel="stylesheet" href="/static/fontawesome/css/fontawesome.css">
+    <link rel="stylesheet" href="/static/fontawesome/css/solid.css">
+    <link rel="stylesheet" href="/static/fontawesome/css/brands.css">
     <link rel="stylesheet" href="/static/css/style.css">
     <link rel="stylesheet" href="/static/css/settings.css">
     <link rel="shortcut icon" href="/static/img/favicon.ico" type="image/x-icon">
@@ -50,6 +51,7 @@
                     <span id="status_text">Connected</span>
                 </div>
             </div>
+            {% include "_account.html" %}
         </aside>
 
         <!-- MAIN CONTENT -->
@@ -99,18 +101,60 @@
                         </div>
                     </div>
 
-                    <!-- Target IP addresses -->
+                    <!-- NETWORKS -->
+                    <div class="panel-header">
+                        <h2>Networks</h2>
+                    </div>
+
+                    <div class="networks-section">
+                        <p class="setting-description">
+                            A network is a group of target addresses that share a source address and a scan interval.
+                            Targets are single addresses or last-octet ranges, separated by commas or new lines
+                            (e.g. "192.168.1.1-100, 192.168.1.110"). An address can be in one network only.
+                            A network without targets scans nothing, and no networks means no scan cycle will run.
+                        </p>
+
+                        <div id="networks_list" class="networks-list"></div>
+                        <p class="networks-empty" id="networks_empty" hidden>
+                            No networks yet. Nothing is scanned until you add one.
+                        </p>
+
+                        <button type="button" id="add_network_btn" class="btn btn-secondary" disabled>
+                            <i class="fa-solid fa-plus"></i>
+                            <span>Add network</span>
+                        </button>
+                    </div>
+
+                    <!-- DATABASE SETTINGS -->
+                    <div class="panel-header">
+                        <h2>Database Settings</h2>
+                    </div>
+
+                    <!-- Metric Retention Days -->
                     <div class="setting-row">
                         <div class="setting-info">
-                            <label for="target_ip_list" class="setting-title">Target IP addresses</label>
+                            <label for="metric_retention_days" class="setting-title">Metric Retention Days</label>
                             <div class="setting-description">
-                                List of IP addresses to scan, separated by comma (e.g. "192.168.1.1-100", "192.168.1.110", "192.168.1.120").
-                                An empty list indicates that no scan cycle will run.
+                                Number of days to retain metric data.
                             </div>
                         </div>
                         <div class="setting-control">
-                            <textarea id="target_ip_list" name="target_ip_list" disabled></textarea>
-                            <p class="field-error" id="target_ip_list_error"></p>
+                            <input id="metric_retention_days" name="metric_retention_days" type="number" min="0" step="1" required disabled>
+                            <p class="field-error" id="metric_retention_days_error"></p>
+                        </div>
+                    </div>
+
+                    <!-- Availability Retention Days -->
+                    <div class="setting-row">
+                        <div class="setting-info">
+                            <label for="availability_retention_days" class="setting-title">Availability Retention Days</label>
+                            <div class="setting-description">
+                                Number of days to retain availability data.
+                            </div>
+                        </div>
+                        <div class="setting-control">
+                            <input id="availability_retention_days" name="availability_retention_days" type="number" min="0" step="1" required disabled>
+                            <p class="field-error" id="availability_retention_days_error"></p>
                         </div>
                     </div>
 
@@ -126,6 +170,42 @@
         </div>
     </div>
 
+    <template id="network_template">
+        <div class="network-card">
+            <div class="network-card-header">
+                <h3 class="network-card-title"></h3>
+                <button type="button" class="btn btn-small btn-danger-outline network-remove">
+                    <i class="fa-solid fa-trash"></i>
+                    <span>Remove</span>
+                </button>
+            </div>
+            <div class="network-grid">
+                <div class="network-field">
+                    <label data-for="name">Name</label>
+                    <input type="text" data-key="name" maxlength="64" autocomplete="off" placeholder="e.g. office">
+                    <p class="field-error" data-error="name"></p>
+                </div>
+                <div class="network-field">
+                    <label data-for="interval">Scan interval (seconds)</label>
+                    <input type="number" data-key="interval" min="0" max="3600" step="any" placeholder="0 = every cycle">
+                    <p class="field-error" data-error="interval"></p>
+                </div>
+                <div class="network-field network-field-wide">
+                    <label data-for="targets">Targets</label>
+                    <textarea data-key="targets" rows="3" autocomplete="off" spellcheck="false" placeholder="192.168.1.1-100, 192.168.1.110"></textarea>
+                    <p class="field-error" data-error="targets"></p>
+                </div>
+                <div class="network-field network-field-wide">
+                    <label data-for="source">Source address (optional)</label>
+                    <input type="text" data-key="source" autocomplete="off" spellcheck="false" placeholder="Chosen by the operating system">
+                    <p class="field-hint">A local IPv4 address to send probes from. It must belong to this machine.</p>
+                    <p class="field-error" data-error="source"></p>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script src="/static/js/activity.js"></script>
     <script src="/static/js/settings.js"></script>
 </body>
 </html>

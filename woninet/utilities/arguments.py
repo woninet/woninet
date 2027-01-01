@@ -1,5 +1,20 @@
 import argparse
-from woninet.utilities.cli_parser import list_devices, show_device_info, report_stats
+
+# `activity.js` reports every 30 seconds, so shorter times would log out users
+# who are active.
+MIN_IDLE_MINUTES = 5
+
+
+def at_least(minimum: int):
+    """Return a reader for a command-line number with a lower limit."""
+
+    def read(text: str) -> int:
+        value = int(text)
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be {minimum} or more")
+        return value
+
+    return read
 
 
 def args() -> argparse.Namespace:
@@ -22,47 +37,53 @@ configurable alert rules in real time."""
         epilog=epilog,
     )
 
-    subparsers = parser.add_subparsers(dest="command")
-
-    device_parser = subparsers.add_parser(
-        "device", help="Fetch Device information from the database."
-    )
-    device_subparsers = device_parser.add_subparsers(dest="action", required=True)
-
-    device_list = device_subparsers.add_parser(
-        "list", description="List all devices.", help="List all devices."
-    )
-    device_list.set_defaults(func=list_devices)
-
-    device_show = device_subparsers.add_parser(
-        "show", description="Show device info for a given IP.", help="Show device info."
-    )
-    device_show.add_argument("ip", help="Device IP address")
-    device_show.set_defaults(func=show_device_info)
-
-    stats_parser = subparsers.add_parser(
-        "stats", help="Output a JSON report for the woninet statistics."
-    )
-
-    stats_parser.add_argument(
-        "--output",
-        default="stats.json",
-        help="Output path for the JSON report for the woninet statistics (default: %(default)s).",
-    )
-    stats_parser.set_defaults(func=report_stats)
-
-    parser.add_argument(
-        "--cli",
-        action="store_true",
-        help="Run woninet in CLI mode. (deprecated)",
-    )
-
     parser.add_argument(
         "-p",
         "--port",
         type=int,
         default=8080,
         help="Port number to serve the web dashboard (default: %(default)s).",
+    )
+
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="IP address the dashboard listens on (default: %(default)s).",
+    )
+
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="Extra host name accepted in the Host header (repeatable).",
+    )
+
+    parser.add_argument("--ssl-certfile", help="TLS certificate file (PEM).")
+    parser.add_argument("--ssl-keyfile", help="TLS private key file (PEM).")
+
+    parser.add_argument(
+        "--set-password",
+        action="store_true",
+        help="Create the admin account or change its password, then quit.",
+    )
+
+    parser.add_argument(
+        "--auth-db",
+        help="Path to the account database (default: auth.db next to the config file).",
+    )
+
+    parser.add_argument(
+        "--session-idle-minutes",
+        type=at_least(MIN_IDLE_MINUTES),
+        default=30,
+        help="Log out after this time without activity, at least 5 (default: %(default)s).",
+    )
+
+    parser.add_argument(
+        "--session-max-hours",
+        type=at_least(1),
+        default=12,
+        help="Log out this long after logging in (default: %(default)s).",
     )
 
     parser.add_argument(
@@ -91,7 +112,7 @@ configurable alert rules in real time."""
         "--verbose",
         action="count",
         default=0,
-        help="Increase verbosity (repeat for more detail)",
+        help="Increase verbosity. Repeating the flag has no further effect.",
     )
 
     parser.add_argument(

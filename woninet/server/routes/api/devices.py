@@ -1,8 +1,10 @@
-from typing import Literal
 from ipaddress import IPv4Address
-from fastapi import APIRouter, HTTPException, Path, Query, Request, Depends, status
-from fastapi.responses import JSONResponse
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+
 from woninet.server.dependencies import require_monitor
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
@@ -22,10 +24,13 @@ def list_devices(
             status_code=status.HTTP_200_OK,
         )
 
+    is_targets_empty: bool = len(monitor.candidate_devices) == 0
+
     return JSONResponse(
         content={
             "devices": jsonable_encoder(monitor.get_device_history()),
             "gateway": monitor.default_gateway,
+            "is_targets_empty": is_targets_empty,
         },
         status_code=status.HTTP_200_OK,
     )

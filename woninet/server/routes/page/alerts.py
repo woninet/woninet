@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+
 from woninet.server.dependencies import get_static_path, require_monitor
 
 TEMPLATES_DIR, STATIC_DIR = get_static_path()

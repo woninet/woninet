@@ -1,5 +1,6 @@
 import pytest
-import woninet.core.collectors as collectors
+
+from woninet.core import collectors
 
 LINUX_ARP = (
     "? (192.168.10.1) at aa:aa:aa:aa:aa:01 [ether] on eth0\n"

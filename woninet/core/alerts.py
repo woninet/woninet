@@ -1,7 +1,8 @@
 import logging
 from datetime import datetime
-from woninet.core.storage import StorageEngine
+
 from woninet.core.models import MetricRecord
+from woninet.core.storage import StorageEngine
 from woninet.database.tables import AlertEventTable
 
 core_logger = logging.getLogger("core")
@@ -84,35 +85,32 @@ class AlertEngine:
                 required to confirm a state transition for each metric.
         """
         for metric in metrics_list:
-            if metric is not None:
-                if metric.value is not None:
-                    if metric.metric == "latency":
-                        self._evaluate_latency(
-                            ip=ip,
-                            metric="latency",
-                            value=metric.value,
-                            default_consecutive_checks=default_consecutive_checks[
-                                "latency"
-                            ],
-                        )
-                    elif metric.metric == "packet_loss":
-                        self._evaluate_packet_loss(
-                            ip=ip,
-                            metric="packet_loss",
-                            value=metric.value,
-                            default_consecutive_checks=default_consecutive_checks[
-                                "packet_loss"
-                            ],
-                        )
-                    elif metric.metric == "jitter":
-                        self._evaluate_jitter(
-                            ip=ip,
-                            metric="jitter",
-                            value=metric.value,
-                            default_consecutive_checks=default_consecutive_checks[
-                                "jitter"
-                            ],
-                        )
+            if metric is not None and metric.value is not None:
+                if metric.metric == "latency":
+                    self._evaluate_latency(
+                        ip=ip,
+                        metric="latency",
+                        value=metric.value,
+                        default_consecutive_checks=default_consecutive_checks[
+                            "latency"
+                        ],
+                    )
+                elif metric.metric == "packet_loss":
+                    self._evaluate_packet_loss(
+                        ip=ip,
+                        metric="packet_loss",
+                        value=metric.value,
+                        default_consecutive_checks=default_consecutive_checks[
+                            "packet_loss"
+                        ],
+                    )
+                elif metric.metric == "jitter":
+                    self._evaluate_jitter(
+                        ip=ip,
+                        metric="jitter",
+                        value=metric.value,
+                        default_consecutive_checks=default_consecutive_checks["jitter"],
+                    )
 
     def _evaluate_latency(
         self, ip: str, metric: str, value: float, default_consecutive_checks: int
@@ -157,8 +155,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -181,8 +179,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -225,13 +223,14 @@ class AlertEngine:
                 # Update "ok" to "warning"
                 state.state = "warning"
                 state.triggered_at = datetime.now()
+                state.consecutive_checks = default_consecutive_checks
                 self.storage.update_alert_state(state)
                 event = AlertEventTable(
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} %"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -247,13 +246,14 @@ class AlertEngine:
                 # Update "warning" to "ok"
                 state.state = "ok"
                 state.triggered_at = datetime.now()
+                state.consecutive_checks = default_consecutive_checks
                 self.storage.update_alert_state(state)
                 event = AlertEventTable(
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} %"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -303,8 +303,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="trigger"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT TRIGGERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert trigger: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value
@@ -327,8 +327,8 @@ class AlertEngine:
                     device_ip=ip, metric=metric, value=value, event_type="recover"
                 )
                 self.storage.store_alert_event(event=event)
-                core_logger.warning(
-                    f"ALERT RECOVERED | {ip}, metric={metric}, value={value} ms"
+                core_logger.debug(
+                    f"Alert recover: {ip}, metric={metric}, value={value}"
                 )
             else:
                 # Reset consecutive checks to its default value

@@ -1,23 +1,27 @@
 import asyncio
-from fastapi import FastAPI, Request, HTTPException, Depends, status
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi_swagger import patch_fastapi
-from contextlib import asynccontextmanager
-from woninet.server.routes.api.devices import router as devices_api
-from woninet.server.routes.api.stats import router as stats_api
+
+from woninet.__init__ import __version__
+from woninet.auth.throttle import LoginThrottle
+from woninet.main import MonitorManager
+from woninet.server.dependencies import get_static_path, require_monitor
 from woninet.server.routes.api.alerts import router as alerts_api
+from woninet.server.routes.api.devices import router as devices_api
 from woninet.server.routes.api.health import router as health_api
 from woninet.server.routes.api.settings import router as settings_api
-from woninet.server.routes.page.devices import router as devices_page
+from woninet.server.routes.page.about import router as about_page
 from woninet.server.routes.page.alerts import router as alerts_page
+from woninet.server.routes.page.auth import router as auth_router
+from woninet.server.routes.page.devices import router as devices_page
 from woninet.server.routes.page.health import router as health_page
 from woninet.server.routes.page.settings import router as settings_page
-from woninet.server.routes.page.about import router as about_page
-from woninet.server.dependencies import get_static_path, require_monitor
-from woninet.main import MonitorManager
-from woninet.__init__ import __version__
+from woninet.server.security import install_security
 
 # Global variables
 TEMPLATES_DIR, STATIC_DIR = get_static_path()
@@ -65,6 +69,8 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url=None,
 )
 patch_fastapi(app=app, redirect_from_root_to_docs=False)
+install_security(app)
+app.state.login_throttle = LoginThrottle()
 
 # Templates
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
@@ -73,8 +79,8 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Routes
+app.include_router(auth_router)
 app.include_router(devices_api)
-app.include_router(stats_api)
 app.include_router(alerts_api)
 app.include_router(health_api)
 app.include_router(settings_api)

@@ -55,6 +55,22 @@ Alternatively, you may run the application with `sudo`, although this is not rec
 woninet
 ```
 
+## Changing the database schema
+
+1. Edit the models in `woninet/database/tables.py`.
+2. Generate the migration:
+
+   ```bash
+   python3 scripts/new_migration.py "short description"
+   ```
+
+3. **Review the generated file** in `woninet/migrations/alembic/versions/`:
+   - Autogenerate cannot detect renames; it generates a drop plus an add, which loses data.
+   - Adding a `NOT NULL` column, or making one `NOT NULL`, fails on existing rows unless you add a default or backfill the data.
+   - Check that `downgrade()` reverses `upgrade()`.
+4. Run the tests. `tests/test_migration_models.py` fails if the models and the migrations disagree.
+5. Never edit a migration that has been released. Add a new one instead.
+
 ## Running Tests
 
 Run the complete test suite before opening a Pull Request.
@@ -91,6 +107,7 @@ General guidelines:
 woninet/
 ├── core/
 ├── database/
+├── migrations/
 ├── server/
 ├── utilities/
 └── main.py
@@ -111,16 +128,28 @@ Releases are prepared using release branches and merged into **main**.
 
 ## Commit Messages
 
-Write concise commit messages in the imperative mood.
+Write clear, concise commit messages that describe the changes introduced by the commit.
+
+We recommend using the imperative mood for the subject line. If additional context is needed, include a body explaining what changed and why.
 
 Examples:
 
+```text
+Add optional documentation URL to diagnostic issues
 ```
-Add alert persistence
-Fix ARP timeout handling
+
+```text
+Prevent server shutdown during monitor restart
+
+Use synchronization in MonitorManager to prevent race
+conditions between the watchdog and monitor restart.
+```
+
+```text
 Refactor database session management
-Update documentation
 ```
+
+There is no required commit message format. Conventional Commits is welcome, but contributors are free to use another style as long as messages remain clear and descriptive.
 
 ## Pull Requests
 

@@ -4,6 +4,13 @@ let currentPage = 1;
 let totalPages = 0;
 const pageSize = 10;
 
+// Filters sent to the API. They only change when the search form is
+// submitted, so typing in the box alone never triggers a request.
+let activeFilters = { ip: "", eventType: "all" };
+
+// The request currently in flight, if any.
+let activeRequest = null;
+
 function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, ch => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -38,78 +45,75 @@ function createAlertCard(event) {
     `;
 }
 
+function hasActiveFilters() {
+    return activeFilters.ip !== "" || activeFilters.eventType !== "all";
+}
+
 function renderAlerts() {
-    const search = document.getElementById("alert_search").value.trim().toLowerCase();
-    const type = document.getElementById("alert_type").value;
+    const resultStart = totalEvents === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    const resultEnd = Math.min(currentPage * pageSize, totalEvents);
 
-    const filtered = allAlerts.filter(event => {
-        const matchesIp = (event.device_ip || "").toLowerCase().includes(search);
-        const matchesType = type === "all" || (event.event_type || "").toLowerCase() === type;
-        return matchesIp && matchesType;
-    });
+    document.getElementById("alert_count").textContent = totalEvents === 0
+        ? "No events found"
+        : `Showing ${resultStart} - ${resultEnd} of ${totalEvents} events`;
 
-    resultStart = (currentPage * 10) - 9;
-    if (currentPage * 10 > totalEvents) {
-        resultEnd = totalEvents;
-    } else {
-        resultEnd = currentPage * 10;
-    }
+    const emptyMessage = hasActiveFilters()
+        ? "No alert events match the current filters."
+        : "No alert events have been recorded yet.";
 
-    document.getElementById("alert_count").textContent =
-        `Showing ${resultStart} - ${resultEnd} of ${totalEvents} events`;
-
-    document.getElementById("alerts").innerHTML = filtered.length
-        ? filtered.map(createAlertCard).join("")
-        : `<div class="no-alerts">No alert events match the current filters.</div>`;
+    document.getElementById("alerts").innerHTML = allAlerts.length
+        ? allAlerts.map(createAlertCard).join("")
+        : `<div class="no-alerts">${emptyMessage}</div>`;
 }
 
 function PaginationBtnHandler() {
-    document.getElementById("previous-page").disabled = false;
-    document.getElementById("next-page").disabled = false;
-
-    if (totalPages === 1) {
-        document.getElementById("previous-page").disabled = true;
-        document.getElementById("next-page").disabled = true;
-        return;
-    }
-
-    if (currentPage === 1) {
-        document.getElementById("previous-page").disabled = true;
-
-    } else if (currentPage === totalPages) {
-        document.getElementById("next-page").disabled = true;
-    }
+    // Also covers totalPages === 0 (no results): both buttons stay disabled.
+    document.getElementById("previous-page").disabled = currentPage <= 1;
+    document.getElementById("next-page").disabled = currentPage >= totalPages;
 }
 
-document.getElementById("next-page").addEventListener("click", () => {
-    if (currentPage < totalPages) {
-        loadAlerts(currentPage + 1).catch(console.error);
-    }
-});
+function buildAlertsQuery(page) {
+    const params = new URLSearchParams({ page, page_size: pageSize });
 
-document.getElementById("previous-page").addEventListener("click", () => {
-    if (currentPage > 1) {
-        loadAlerts(currentPage - 1).catch(console.error);
-    }
-});
+    if (activeFilters.ip) params.set("ip", activeFilters.ip);
+    if (activeFilters.eventType !== "all") params.set("event_type", activeFilters.eventType);
 
-async function loadAlerts(page = currentPage) {
+    return params.toString();
+}
+
+async function loadAlerts(page = currentPage, { background = false } = {}) {
+    // Polling must not cancel or replace a request the user is waiting for.
+    if (background && activeRequest) return;
+
+    // A newer user action supersedes the previous request.
+    if (activeRequest) activeRequest.abort();
+
+    const controller = new AbortController();
+    activeRequest = controller;
+
     const statusDot = document.getElementById("status_dot");
     const statusText = document.getElementById("status_text");
 
     try {
-        const response = await fetch(`/api/alerts?page=${page}&page_size=${pageSize}`);
+        const response = await fetch(`/api/alerts?${buildAlertsQuery(page)}`, {
+            signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Alerts request failed: HTTP ${response.status}`);
+
         const data = await response.json();
 
         currentPage = data.page_details.page;
         totalPages = data.page_details.total_pages;
         totalEvents = data.total_events;
 
+        // The result set can shrink between polls and leave this page out of range.
+        if (totalPages > 0 && currentPage > totalPages) {
+            return loadAlerts(totalPages);
+        }
+
         document.getElementById("current-page").textContent = currentPage;
 
-        allAlerts = extractAlerts(data)
-            .slice()
-            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        allAlerts = extractAlerts(data);
 
         renderAlerts();
 
@@ -118,16 +122,45 @@ async function loadAlerts(page = currentPage) {
         PaginationBtnHandler();
 
     } catch (error) {
+        // An aborted request was replaced by a newer one; that is not an error.
+        if (error.name === "AbortError") return;
+
         statusDot.classList.add("disconnected");
         statusText.textContent = "Disconnected";
         console.error("Error loading alerts:", error);
+
+    } finally {
+        if (activeRequest === controller) activeRequest = null;
     }
 }
 
-// Filters re-render from the last response instead of refetching.
-document.getElementById("alert_search")?.addEventListener("input", renderAlerts);
-document.getElementById("alert_type")?.addEventListener("change", renderAlerts);
+function applyFilters() {
+    activeFilters = {
+        ip: document.getElementById("alert_search").value.trim(),
+        eventType: document.getElementById("alert_type").value,
+    };
+
+    // A new search always starts from the first page.
+    loadAlerts(1);
+}
+
+document.getElementById("next-page").addEventListener("click", () => {
+    if (currentPage < totalPages) loadAlerts(currentPage + 1);
+});
+
+document.getElementById("previous-page").addEventListener("click", () => {
+    if (currentPage > 1) loadAlerts(currentPage - 1);
+});
+
+// The Search button and the Enter key both submit the form.
+document.getElementById("alert_filters")?.addEventListener("submit", event => {
+    event.preventDefault();
+    applyFilters();
+});
+
+// Changing the event type applies immediately, together with the typed IP.
+document.getElementById("alert_type")?.addEventListener("change", applyFilters);
 
 PaginationBtnHandler();
 loadAlerts();
-setInterval(loadAlerts, 5000);
+setInterval(() => loadAlerts(currentPage, { background: true }), 5000);

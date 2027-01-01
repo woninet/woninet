@@ -1,7 +1,9 @@
 from datetime import datetime
+
 from sqlalchemy.orm import Session
-from woninet.database.tables import MetricTable
+
 from woninet.core.models import MetricRecord
+from woninet.database.tables import MetricTable
 
 
 class MetricRepository:
@@ -41,35 +43,15 @@ class MetricRepository:
             )
         )
 
-    def fetch_metrics(self) -> list[MetricRecord]:
+    def delete_older_than(self, cutoff: datetime) -> int:
         """
-        Return all metric records from database.
+        Delete metrics recorded before the cutoff.
 
-        Returns:
-            list[MetricRecord]: A list of `MetricRecord` instances from `MetricTable` in the database.
+        Args:
+            cutoff (datetime): Records before this datetime are deleted.
         """
-        rows = self.session.query(MetricTable).all()
-        result = []
-        for row in rows:
-            metric = MetricTable(
-                device_ip=row.device_ip, metric=row.metric, value=row.value
-            )
-            result.append(metric)
-        return result
-
-    def remove_db_metrics(self) -> None:
-        """
-        Remove all rows from the `MetricTable`.
-        """
-        self.session.query(MetricTable).delete()
-        self.session.commit()
-
-    def count_metrics(self) -> int:
-        """
-        Return the number of metrics in the database.
-
-        Returns:
-            int: Number of metrics in the database.
-        """
-        total = self.session.query(MetricTable).count()
-        return total
+        return (
+            self.session.query(MetricTable)
+            .filter(MetricTable.timestamp < cutoff)
+            .delete(synchronize_session=False)
+        )

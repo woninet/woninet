@@ -1,25 +1,32 @@
 import json
 import logging
 import threading
-from datetime import date, datetime, timedelta, time as dt_time
-from typing import Literal, Any
-from sqlalchemy import text, inspect
-from sqlalchemy.exc import SQLAlchemyError
-from icmplib import ping, SocketPermissionError, SocketAddressError
-from woninet.core.models import Device, MetricRecord
-from woninet.core.collectors import PingCollector
-from woninet.core.storage import StorageEngine
+import time
+from datetime import date, datetime, timedelta
+from datetime import time as dt_time
+from typing import Any, Literal
+
+from icmplib import SocketAddressError, SocketPermissionError, ping
+
+from woninet.core.address_moves import find_address_moves
 from woninet.core.alerts import AlertEngine, AlertRule
-from woninet.core.subnet_enumerator import SubnetEnumerator
+from woninet.core.collectors import PingCollector
 from woninet.core.diagnostic import DiagnosticManager
-from woninet.core.manual_ip_enumerator import ManualIPEnumerator
+from woninet.core.models import Device, MetricRecord, Network
+from woninet.core.storage import StorageEngine
 from woninet.database.engine import DatabaseEngine
-from woninet.database.tables import AlertEventTable
-from woninet.utilities.ip_validator import is_device_ip_valid
-from woninet.utilities.detect_ip_range import detect_ip_range
-from woninet.utilities.detect_gateway import get_default_gateway
-from woninet.utilities.update_configuration import update_config_json
 from woninet.exc import PingUtilityNotFound
+from woninet.utilities.config_file import convert_legacy_targets
+from woninet.utilities.detect_gateway import get_default_gateway
+from woninet.utilities.local_addresses import find_local_addresses
+from woninet.utilities.update_configuration import update_config_json
+from woninet.utilities.validation import (
+    validate_arp_noise_limit,
+    validate_availability_retention,
+    validate_max_workers,
+    validate_metric_retention,
+    validate_networks,
+)
 
 core_logger = logging.getLogger("core")
 
@@ -34,7 +41,10 @@ class NetworkMonitorCore:
     the database layer via SQLAlchemy.
 
     Attributes:
-        local_ip (str): The source interface IP used for packet origination.
+        local_ip (str | None): Address found by the default route lookup, or
+            `None`. It is shown on the dashboard and never used as a source.
+        networks (list[Network]): Groups of targets with their own optional
+            source address and scan interval.
         arp_noise_limit (float): Statistical threshold for filtering jitter
             in ARP resolution timings.
         max_thread_workers (int): The concurrency limit for the
@@ -45,11 +55,12 @@ class NetworkMonitorCore:
             CRUD operations on network metrics.
         alert_engine (AlertEngine): Logic processor for evaluating
             latency-based threshold breaches.
-        candidate_devices (list): A list of IP addresses identified during
-            the initial enumeration phase.
+        candidate_devices (dict[str, Device]): Every monitored device, keyed by
+            IP address.
         availability_retention_days (int): Number of days to retain availability
             data.
-        _last_availability_prune (date | None): Date availability data was
+        metric_retention_days (int): Number of days to retain metric data.
+        _last_prune (date | None): Date availability or metric data was
             last pruned, or `None` if pruning has not run yet.
         _stop_event (threading.Event): Primitive used to signal graceful
             shutdown to the background worker thread.
@@ -57,9 +68,11 @@ class NetworkMonitorCore:
 
     def __init__(
         self,
-        local_ip: str,
-        target_ip: str,
+        local_ip: str | None,
+        networks: list[dict] | None,
         arp_noise_limit: float,
+        metric_retention_days: int,
+        availability_retention_days: int,
         database_config: dict[str, str],
         max_thread_workers: int,
         alert_rules: dict,
@@ -70,10 +83,15 @@ class NetworkMonitorCore:
         Initialize the monitor core and prepare the persistence layer.
 
         Args:
-            local_ip (str): Source IP address used to send packets.
-            target_ip (str): User-provided IP address or range to scan.
+            local_ip (str | None): Address found by the default route lookup, or
+                `None` if there is no default route. It is never used as a source.
+            networks (list[dict] | None): The `networks` setting from config.json:
+                groups of targets with their own source address and scan interval.
             arp_noise_limit (float): Threshold in milliseconds above which ARP
                 fluctuations are treated as noise.
+            metric_retention_days (int): Number of days to retain metric data.
+            availability_retention_days (int): Number of days to retain availability
+                data.
             database_config (dict[str, str]): The database configuration, including the
                 database type and path.
             max_thread_workers (int): Maximum number of thread workers used to send ICMP pings.
@@ -87,10 +105,17 @@ class NetworkMonitorCore:
         self._stop_event: threading.Event = threading.Event()
         self._start_uptime = datetime.now()
         self._status: Literal["healthy", "degraded"] = "healthy"
-        self.availability_retention_days: int = 90
-        self._last_availability_prune: date | None = None
+        self.metric_retention_days: int = metric_retention_days
+        self.availability_retention_days: int = availability_retention_days
+        self._last_prune: date | None = None
+        self._last_offline_check: datetime | None = None
         self.diagnostics = diagnostics
-        self.local_ip: str = local_ip
+        self.local_ip: str | None = local_ip
+        self.networks: list[Network] = []
+        self.target_sources: dict[str, str] = {}
+        self._networks_config: list[dict] | None = networks
+        self._next_scan: dict[str, float] = {}
+        self._reachability: dict[str, bool] = {}
 
         try:
             self.default_gateway: str = self.set_default_gateway()
@@ -111,7 +136,6 @@ class NetworkMonitorCore:
                 diagnostics=self.diagnostics,
             )
             self.database_engine.init_db()
-            self._engine = self.database_engine.get_database_engine()
             self.session_factory = self.database_engine.get_session_factory()
         except Exception:
             self.diagnostics.add_issue(
@@ -122,21 +146,36 @@ class NetworkMonitorCore:
             self.set_status("degraded")
             return
 
-        core_logger.info(f"Initializing network monitor for {self.local_ip}")
-
-        self.subnet_enumerator = SubnetEnumerator()
-        self.manual_ip_enumerator = ManualIPEnumerator(self.diagnostics)
-
         self.storage = StorageEngine(session_factory=self.session_factory)
 
-        self._validate_config_file_target_ip_type()
         try:
-            self.candidate_devices = self.enumerate_candidate_devices(target_ip)
-        except Exception:
+            # Prevent TypeError between `str` and `int` or `float` by Updating values
+            self.max_thread_workers = validate_max_workers(max_thread_workers)
+            self.arp_noise_limit = validate_arp_noise_limit(arp_noise_limit)
+            self.metric_retention_days = validate_metric_retention(
+                metric_retention_days
+            )
+            self.availability_retention_days = validate_availability_retention(
+                availability_retention_days
+            )
+        except (TypeError, ValueError) as e:
+            self.diagnostics.add_issue(
+                component="configuration",
+                code="INVALID_CONFIG_VALUE",
+                message=str(e),
+                docs_url="https://github.com/woninet/woninet#configuration",
+            )
+            self.set_status("degraded")
+            return
+
+        try:
+            self.candidate_devices = self.enumerate_candidate_devices()
+            self._check_network_sources()
+        except Exception as e:
             self.diagnostics.add_issue(
                 component="monitor_core",
                 code="IP_ENUMERATION_FAILED",
-                message="Enumerating target IP address failed",
+                message=f"Enumerating target IP address failed. {e}",
             )
             self.set_status("degraded")
             return
@@ -168,6 +207,7 @@ class NetworkMonitorCore:
             target=self.worker_loop, name="woninet-worker", daemon=False
         )
         self._thread.start()
+        core_logger.debug("Scan worker started")
         self.check_ping_preference()
 
     def stop(self) -> None:
@@ -181,13 +221,7 @@ class NetworkMonitorCore:
         self._stop_event.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3)
-
-    def wait(self) -> None:
-        """
-        Block until the worker thread finishes.
-        """
-        if self._thread:
-            self._thread.join()
+        core_logger.debug("Scan worker stopped")
 
     def worker_loop(self) -> None:
         """
@@ -202,14 +236,18 @@ class NetworkMonitorCore:
                 cycle_started = datetime.now()
                 cycle_checks: list[tuple[str, bool]] = []
 
-                if self.candidate_devices != {} and self.is_healthy():
+                candidates = self.select_due_candidates() if self.is_healthy() else {}
+                if candidates:
+                    records_before = self.get_device_history()
+                    scanned: list[Device] = []
                     for result in self.ping_collector.collect(
-                        candidate_devices=self.candidate_devices,
+                        candidate_devices=candidates,
                         local_ip=self.local_ip,
-                        device_records=self.get_device_history(),
+                        device_records=records_before,
                         stop_event=self._stop_event,
                         arp_noise_limit=self.arp_noise_limit,
                         max_thread_workers=self.max_thread_workers,
+                        sources=self.target_sources,
                     ):
                         try:
                             self.submit_to_history(
@@ -221,6 +259,7 @@ class NetworkMonitorCore:
                                 ],
                             )
                             if result.device is not None:
+                                scanned.append(result.device)
                                 cycle_checks.append(
                                     (result.device.ip, result.device.reachable)
                                 )
@@ -242,8 +281,23 @@ class NetworkMonitorCore:
                         except AttributeError:
                             # If the tuple doesn't have enough values to unpack
                             pass
+                    core_logger.debug(
+                        f"Scan cycle finished in "
+                        f"{(datetime.now() - cycle_started).total_seconds():.2f}s: "
+                        f"{sum(up for _, up in cycle_checks)} of "
+                        f"{len(cycle_checks)} addresses reachable"
+                    )
+                    self.log_reachability_changes(scanned)
                     self.record_availability(cycle_checks, cycle_started)
+                    # An interrupted scan cannot show that an address is silent.
+                    # Networks that were not due are unknown, not silent, so
+                    # every monitored address is passed as `monitored`.
+                    if not self._stop_event.is_set():
+                        self.migrate_moved_devices(
+                            records_before, scanned, self.candidate_devices
+                        )
                     self.clean_up_database()
+                    self.check_offline_devices()
                 self._stop_event.wait(1)
         except (PermissionError, SocketPermissionError):
             core_logger.error("woninet requires root privileges to scan.")
@@ -256,11 +310,36 @@ class NetworkMonitorCore:
         finally:
             self.set_status("degraded")
 
-    def is_alive(self) -> bool:
+    def migrate_moved_devices(
+        self,
+        records_before: list[Device],
+        scanned: list[Device],
+        candidates: dict[str, Device],
+    ) -> None:
         """
-        Return the running state of monitor.
+        Move records of devices that changed IP address during the last scan.
+
+        Metric, alert and availability history stays keyed by IP address.
         """
-        return self._running
+        found = find_address_moves(records_before, scanned, set(candidates))
+        if not found:
+            return
+
+        macs = {old_ip: mac for old_ip, _, mac in found}
+        moved = self.storage.move_devices([(old, new) for old, new, _ in found])
+        for old_ip, new_ip in moved:
+            core_logger.security(
+                f"MAC {macs[old_ip]} moved from {old_ip} to {new_ip}; record migrated"
+            )
+            # Forget a cached MAC so it is not assigned to the next device.
+            if old_ip in candidates and candidates[old_ip].mac == macs[old_ip]:
+                candidates[old_ip].mac = None
+
+        # Another device may already answer at an address that was left.
+        left = {old for old, _ in moved} - {new for _, new in moved}
+        for device in scanned:
+            if device.ip in left and device.reachable:
+                self.storage.store_device(device)
 
     def is_healthy(self) -> bool:
         """
@@ -312,7 +391,6 @@ class NetworkMonitorCore:
         """
         if len(checks) >= 2 and not any(reachable for device, reachable in checks):
             core_logger.warning("No device responded during this scan cycle")
-            core_logger.warning("Skipping availability recording")
             return
 
         hour_start = when.replace(minute=0, second=0, microsecond=0)
@@ -386,28 +464,48 @@ class NetworkMonitorCore:
             },
         }
 
-    def prune_availability(self) -> None:
+    def prune_availability_and_metrics(self) -> None:
         """
-        Delete counters older than the retention period, at most once per day.
+        Delete counters and metrics older than their retention periods, at most
+        once per day.
         """
-        today = date.today()
-        if self._last_availability_prune == today:
+        if self.availability_retention_days == 0 and self.metric_retention_days == 0:
             return
-        self._last_availability_prune = today
-        cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
-        self.storage.delete_old_availability(cutoff=cutoff)
+        today = date.today()
+        if self._last_prune == today:
+            return
+        self._last_prune = today
+        if self.availability_retention_days != 0:
+            cutoff = datetime.now() - timedelta(days=self.availability_retention_days)
+            removed = self.storage.delete_old_availability(cutoff=cutoff)
+            core_logger.debug(
+                f"Deleted {removed} availability records older than "
+                f"{self.availability_retention_days} days"
+            )
+        if self.metric_retention_days != 0:
+            metric_cutoff = datetime.now() - timedelta(days=self.metric_retention_days)
+            removed = self.storage.delete_old_metrics(cutoff=metric_cutoff)
+            core_logger.debug(
+                f"Deleted {removed} metrics older than "
+                f"{self.metric_retention_days} days"
+            )
 
     def delete_stale_devices(self) -> None:
         """
         Remove stale device records from storage.
 
-        Devices with a latency of zero and a MAC address of None are treated as stale
-        entries and are deleted from the database history.
+        Offline devices without a MAC address that are no longer monitored targets
+        are deleted. Monitored targets are kept so that outages stay visible.
         """
         device_records = self.storage.list_device_history()
         for device in device_records:
-            if device.latency == 0 and device.mac is None:
+            if (
+                device.latency == 0
+                and device.mac is None
+                and device.ip not in self.candidate_devices
+            ):
                 self.storage.delete_device(device=device)
+                core_logger.debug(f"Deleted the stale record of {device.ip}")
 
     def delete_stale_availability(self) -> None:
         """
@@ -442,51 +540,56 @@ class NetworkMonitorCore:
         Control methods responsible for deleting stale records for
         keeping the database clean.
         """
-        self.prune_availability()
+        self.prune_availability_and_metrics()
         self.delete_stale_devices()
         self.delete_stale_availability()
         self.delete_stale_alert_states()
 
-    def get_device_info(
-        self, ip: str
-    ) -> tuple[Device | None, dict[str, str] | None, list[AlertEventTable]]:
+    def check_offline_devices(self) -> None:
         """
-        Retrieve device information and related alert data for a given IP address.
-
-        Args:
-            ip (str): IP address of the device to search for.
-
-        Returns:
-            tuple[Device|None,dict[str,str]|None,list[AlertEventTable]]:
-                A tuple containing
-
-                1. The found device, or `None` if no device exists for the given IP.
-                2. The current alert state as `(metric_name, value)`, or `None` if no state exists.
-                3. The last 10 alert events for the device, or an empty list if none exist.
+        Mark devices as offline if they have not been seen within the past hour.
+        This check runs at most once per hour.
         """
-        device_info = self.storage.fetch_device_info(ip=ip)
-        device_alert_state = self.storage.get_device_alert_state(ip=ip)
-        recent_device_alert_events = self.storage.get_recent_device_alert_events(ip=ip)
-        return (device_info, device_alert_state, recent_device_alert_events)
+        now = datetime.now()
+        if (
+            self._last_offline_check is not None
+            and self._last_offline_check.date == now.date
+            and self._last_offline_check.hour == now.hour
+        ):
+            return
+        self._last_offline_check = now
+
+        self.storage.mark_offline_devices(now - timedelta(hours=1))
 
     def device_exists(self, ip: str) -> bool:
         """
         Return boolean indicating if device exists for a given IP address.
         """
         exists = self.storage.fetch_device_info(ip=ip)
-        if exists:
-            return True
-        return False
+        return bool(exists)
 
     def classify_recent_alert_events(
-        self, limit: int = 10, offset: int = 0
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        ip: str | None = None,
+        event_type: Literal["trigger", "recover"] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Re-order and organize the recent alert events
         dictionary keys and values.
+
+        Args:
+            limit (int): Maximum number of alert events to retrieve.
+            offset (int): Number of alert events to skip.
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
         result = []
-        for event in self.storage.get_recent_alert_events(limit=limit, offset=offset):
+        for event in self.storage.get_recent_alert_events(
+            limit=limit, offset=offset, ip=ip, event_type=event_type
+        ):
             result.append(
                 {
                     "device_ip": event.device_ip,
@@ -499,17 +602,18 @@ class NetworkMonitorCore:
             )
         return result
 
-    def count_alert_events(self) -> int:
+    def count_alert_events(
+        self, ip: str, event_type: Literal["trigger", "recover"]
+    ) -> int:
         """
         Return a count of all alert events.
-        """
-        return self.storage.count_alert_events()
 
-    def count_resources(self) -> tuple[int, int]:
+        Args:
+            ip (str): Filter events by device IP address. If None, include all devices.
+            event_type (Literal["trigger", "recover"]): Filter events by type.
+                If None, include all event types.
         """
-        Return number of devices and metrics in the history.
-        """
-        return self.storage.count_devices_and_metrics()
+        return self.storage.count_alert_events(ip=ip, event_type=event_type)
 
     def submit_to_history(self, device: str, metrics: list[MetricRecord]) -> None:
         """
@@ -521,98 +625,227 @@ class NetworkMonitorCore:
             if isinstance(metric, MetricRecord) and metric.value is not None:
                 self.storage.store_metric(metric=metric)
 
-    def enumerate_candidate_devices(
-        self, target_ip_list: list[str] | None
-    ) -> dict[str, Device]:
+    def enumerate_candidate_devices(self) -> dict[str, Device]:
         """
-        Control enumeration based on user-provided IP addresses. Use range enumeration
-        if IP range is detected, otherwise use the single IP address. An empty list
-        indicates no enumeration.
+        Build the networks from the `networks` setting, and create a
+        candidate device for every address in them.
 
-        Args:
-            target_ip (list[str]|None): Target IP addresses to create candidate devices on.
+        This also rebuilds `networks`, `target_sources` and the scan schedule,
+        so every network is due in the next cycle. A network without targets
+        is valid and adds no device, and no networks indicate no enumeration.
 
         Returns:
-            dict[str,Device]: Candidate devices.
+            dict[str,Device]: Candidate devices, keyed by IP address.
 
         Raises:
-            ValueError: If IP addresses are not valid.
+            ValueError: If a network or its targets are not valid.
+            TypeError: If the networks setting has the wrong type.
         """
-        candidate_devices = {}
-        if len(target_ip_list) != 0:
-            for target_ip in target_ip_list:
-                if detect_ip_range(ip=target_ip):
-                    candidate_devices.update(
-                        self.manual_ip_enumerator.enumerate_range(target_ip)
-                    )
-                else:
-                    candidate_devices[target_ip] = Device(ip=target_ip)
-        else:
-            candidate_devices = {}
-
-        if not is_device_ip_valid(candidate_devices):
+        try:
+            networks = validate_networks(self._networks_config)
+        except (ValueError, TypeError) as e:
             self.diagnostics.add_issue(
                 component="configuration",
                 code="INVALID_IP_ADDRESS",
-                message="Provided target IP address in `config.json` is not valid.",
+                message=f"Invalid `networks` in `config.json`. {e}",
             )
-            raise ValueError("IP address is not valid")
-        return candidate_devices
+            raise
+        self.target_sources = {
+            ip: network.source
+            for network in networks
+            if network.source
+            for ip in network.targets
+        }
+        self._next_scan = {}
+        self.networks = networks
+        for network in networks:
+            core_logger.debug(
+                f"Network {network.name!r}: {len(network.targets)} targets, "
+                f"source={network.source or 'chosen by the system'}, "
+                f"interval={network.interval:g}s"
+            )
+        return {ip: Device(ip=ip) for network in networks for ip in network.targets}
+
+    def select_due_candidates(self) -> dict[str, Device]:
+        """
+        Return the devices of every network that is due for a scan, and
+        schedule the next scan of those networks.
+
+        A network with an interval of `0` is due in every cycle.
+
+        Returns:
+            dict[str, Device]: Devices to scan in this cycle, keyed by IP address.
+        """
+        now = time.monotonic()
+        due: dict[str, Device] = {}
+        due_networks: list[str] = []
+        for network in self.networks:
+            if now < self._next_scan.get(network.name, 0.0):
+                continue
+            self._next_scan[network.name] = now + network.interval
+            due_networks.append(network.name)
+            for ip in network.targets:
+                if ip in self.candidate_devices:
+                    due[ip] = self.candidate_devices[ip]
+        if due:
+            core_logger.debug(f"Scanning networks {due_networks}: {len(due)} targets")
+        return due
+
+    def log_reachability_changes(self, scanned: list[Device]) -> None:
+        """
+        Log every device that became reachable or unreachable since its previous
+        scan. The first scan of a device is not a change.
+
+        Args:
+            scanned (list[Device]): Devices scanned in the last cycle.
+        """
+        for device in scanned:
+            before = self._reachability.get(device.ip)
+            if before is not None and before != device.reachable:
+                core_logger.debug(
+                    f"Device {device.ip} is now "
+                    f"{'reachable' if device.reachable else 'unreachable'}"
+                )
+            self._reachability[device.ip] = device.reachable
+
+    @staticmethod
+    def find_unavailable_source(networks: list[Network]) -> str | None:
+        """
+        Find a source address that does not belong to this machine.
+
+        Args:
+            networks (list[Network]): Networks to check.
+
+        Returns:
+            str | None: A message naming the first network whose source address
+            is not an address of this machine, or `None` if all of them are.
+        """
+        for network in networks:
+            if network.source and not find_local_addresses([network.source]):
+                return (
+                    f"Source {network.source} of network {network.name!r} is not "
+                    "an address of this machine."
+                )
+        return None
+
+    def _check_network_sources(self) -> None:
+        """
+        Make sure every configured source address belongs to this machine.
+
+        Must run after `enumerate_candidate_devices`, which builds `self.networks`.
+
+        Raises:
+            ValueError: If a source address is not assigned to this machine. The
+                problem is also added to the diagnostics.
+        """
+        message = self.find_unavailable_source(self.networks)
+        if message:
+            self.diagnostics.add_issue(
+                component="network_source",
+                code="NETWORK_SOURCE_UNAVAILABLE",
+                message=message,
+            )
+            raise ValueError(message)
 
     def load_config_json(self) -> dict:
         """
         Load the application's JSON configuration file.
+
+        A file that still has `target_ip_list` is converted to `networks` in
+        the returned data only. The file itself is upgraded, with a backup,
+        when the application starts.
 
         Returns:
             dict: Parsed configuration data.
         """
         with open(self.config_file_path) as file:
             config = json.load(file)
+        convert_legacy_targets(config)
         return config
 
     def update_configuration(
         self,
         max_workers: int | None,
         arp_noise_limit: float | None,
-        target_ip_list: list[str] | None,
+        networks: list[dict] | None,
+        metric_retention_days: int | None = None,
+        availability_retention_days: int | None = None,
     ) -> None:
         """
         Update and persist the supplied configuration values.
 
         Values set to `None` are left unchanged. After updating the JSON
         configuration file, update the corresponding runtime attributes.
+        Nothing is saved if a value is invalid.
 
         Args:
             max_workers (int | None): Maximum number of worker threads, or
                 `None` to leave the current value unchanged.
             arp_noise_limit (float | None): ARP noise limit, or `None` to
                 leave the current value unchanged.
-            target_ip_list (list[str] | None): Target IP addresses to scan, or `None`
-                to scan all the IP addresses in the /24 subnet.
+            networks (list[dict] | None): The complete list of networks, which
+                replaces the current one, `[]` to stop scanning, or `None` to leave
+                the current value unchanged. The monitor starts using it in the
+                next cycle.
+            metric_retention_days (int | None): Number of days to retain metric data, or `None`
+                to leave the current value unchanged.
+            availability_retention_days (int | None): Number of days to retain availability data, or
+                `None` to leave the current value unchanged.
+
+        Raises:
+            ValueError: If a value is invalid, or a source address does not
+                belong to this machine.
+            TypeError: If a value has the wrong type.
         """
+        if networks is not None:
+            # Reject an unusable source now. Saving it would stop the monitor at
+            # the next start.
+            message = self.find_unavailable_source(validate_networks(networks))
+            if message:
+                raise ValueError(message)
+
         update_config_json(
-            self.config_file_path, max_workers, arp_noise_limit, target_ip_list
+            self.config_file_path,
+            max_workers,
+            arp_noise_limit,
+            networks,
+            metric_retention_days,
+            availability_retention_days,
         )
+        if not self.is_healthy():
+            # The caller restarts the monitor to load the repaired file.
+            return
 
         if max_workers is not None:
             self.max_thread_workers = int(max_workers)
         if arp_noise_limit is not None:
             self.arp_noise_limit = float(arp_noise_limit)
+        if metric_retention_days is not None:
+            self.metric_retention_days = int(metric_retention_days)
+        if availability_retention_days is not None:
+            self.availability_retention_days = int(availability_retention_days)
 
-        self.candidate_devices = self.enumerate_candidate_devices(
-            target_ip_list if target_ip_list is not None else []
-        )
+        saved = [
+            name
+            for name, value in (
+                ("max_workers", max_workers),
+                ("arp_noise_limit", arp_noise_limit),
+                ("networks", networks),
+                ("metric_retention_days", metric_retention_days),
+                ("availability_retention_days", availability_retention_days),
+            )
+            if value is not None
+        ]
+        core_logger.debug(f"Settings saved: {', '.join(saved) or 'no changes'}")
 
-    def _validate_config_file_target_ip_type(self) -> None:
-        """
-        Ensures the type of the `target_ip_list` key in the
-        configuration file, is a list.
-        """
-        config = self.load_config_json()
-
-        if type(config["target_ip_list"]) is not list:
-            target_ips = config["target_ip_list"].split(",")
-            self.update_configuration(None, None, target_ips)
+        if networks is not None:
+            self._networks_config = self.load_config_json().get("networks")
+            self.candidate_devices = self.enumerate_candidate_devices()
+            self._reachability = {
+                ip: reachable
+                for ip, reachable in self._reachability.items()
+                if ip in self.candidate_devices
+            }
 
     def uptime(self) -> int:
         """
@@ -625,42 +858,18 @@ class NetworkMonitorCore:
         uptime_seconds = datetime.now() - self._start_uptime
         return uptime_seconds.seconds
 
-    def database_health(self) -> dict[str, str]:
+    def get_database_type(self) -> str | None:
         """
-        Check the health status of the database.
-
-        Returns:
-            dict[str,str]: A dictionary with two keys
-
-            - 'connection': 'ok' if executing `SELECT 1` succeeds, otherwise 'error'.
-            - 'schema': 'ok' if database table inspection succeeds, otherwise 'error'.
-            If the database connection fails, this value is 'unknown'.
+        Return the database engine type, provided in the configuration file
+        (e.g., `SQLite` or `PostgreSQL`).
         """
-        result = {
-            "connection": "error",
-            "schema": "unknown",
-        }
-        try:
-            # Check connection
-            with self._engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            result["connection"] = "ok"
+        return self.database_type
 
-            # Check tables existence
-            inspect_engine = inspect(self._engine)
-            tables = inspect_engine.get_table_names()
-            required = {"devices", "metrics"}
-            if required.issubset(set(tables)):
-                result["schema"] = "ok"
-            else:
-                result["schema"] = "error"
-        except SQLAlchemyError:
-            # Keep default values
-            pass
-
-        return result
-
-    def check_ping_preference(self):
+    def check_ping_preference(self) -> None:
+        """
+        Check that privileged ICMP sockets work, and warn if the slower system
+        `ping` command has to be used instead.
+        """
         try:
             ping(
                 source="127.0.0.1",
@@ -671,15 +880,15 @@ class NetworkMonitorCore:
                 interval=1,
             )
         except SocketPermissionError:
-            warning_msg = (
-                "\nWARNING: Privileged ICMP is unavailable.\n"
-                "Falling back to the system 'ping' command.\n"
-                "The fallback typically works without CAP_NET_RAW or root privileges\n"
-                "but is generally slower because it launches an external process.\n"
-                "To restore native ICMP support, grant CAP_NET_RAW to Python:\n"
-                "   sudo setcap cap_net_raw=eip $(which python3)\n"
+            core_logger.warning(
+                "Privileged ICMP is unavailable. Falling back to the system 'ping' "
+                "command. The fallback typically works without CAP_NET_RAW or root "
+                "privileges but is generally slower because it launches an external "
+                "process. To restore native ICMP support, grant CAP_NET_RAW to "
+                "Python: sudo setcap cap_net_raw=eip $(which python3)"
             )
-            print(warning_msg)
+        else:
+            core_logger.debug("Privileged ICMP is available")
 
     def set_default_gateway(self) -> str:
         """

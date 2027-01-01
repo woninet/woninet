@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+
 from woninet.database.tables import AlertStateTable
 
 
@@ -67,24 +68,6 @@ class AlertStateRepository:
         Return all alert state records.
         """
         return self.session.query(AlertStateTable).all()
-
-    def fetch_alert_state(self, ip: str) -> dict[str, str] | None:
-        """
-        Return current alert state for a given IP address.
-
-        Args:
-            ip (str): IP address to search for.
-
-        Returns:
-            dict[str,str]|None: A Dictionary containing `metric` and `state`.
-        """
-        device_state = self.session.query(AlertStateTable).filter_by(device_ip=ip).all()
-        if device_state is None:
-            return None
-        result = {}
-        for state in device_state:
-            result[state.metric] = state.state
-        return result
 
     def delete(self, state: AlertStateTable) -> None:
         """

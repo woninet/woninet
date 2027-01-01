@@ -1,14 +1,19 @@
-import pytest
 import copy
-from datetime import datetime
+
+import pytest
 from fastapi.testclient import TestClient
-from woninet.server.app import app
+
+from woninet.auth.passwords import hash_password
+from woninet.auth.store import AuthStore
+from woninet.auth.throttle import LoginThrottle
 from woninet.core.diagnostic import DiagnosticManager
 from woninet.database.engine import DatabaseEngine
 from woninet.database.tables import DeviceTable
-from woninet.server.dependencies import require_monitor
+from woninet.server.app import app
+from woninet.server.dependencies import require_configurable_monitor, require_monitor
+from woninet.server.security import AuthSettings
 
-_start_uptime = datetime.now()
+TEST_PASSWORD = "test-password-123"
 
 TEST_DEVICES = [
     DeviceTable(ip="192.168.1.10", latency=32, packet_loss=0),
@@ -45,7 +50,10 @@ TEST_CONFIG = {
         "max_workers": 16,
         "arp_noise_limit": 50,
     },
-    "target_ip_list": "192.168.1.1-100,192.168.1.110",
+    "networks": [
+        {"name": "default", "targets": ["192.168.1.1-100", "192.168.1.110"]},
+    ],
+    "database": {"metric_retention_days": 30, "availability_retention_days": 90},
 }
 
 diagnostics = DiagnosticManager()
@@ -83,22 +91,27 @@ class FakeMonitor:
     ):
         self.storage = storage if storage is not None else FakeStorage()
         self.devices = devices if devices is not None else list(TEST_DEVICES)
+        self.candidate_devices = self.devices
         self.local_ip = "192.168.200.100"
         self.default_gateway = "192.168.200.1"
         self.config: dict = copy.deepcopy(TEST_CONFIG)
         self.database_type: str = "sqlite"
         self.config_updates: list[dict] = []
+        self.update_error: Exception | None = None
         self.alert_events: list[dict] = list(TEST_ALERT_EVENTS)
         self.availability_calls: list[tuple[int, str]] = []
+        self.alert_query_calls: list[dict] = []
 
     def load_config_json(self):
         return dict(self.config)
 
     def update_configuration(self, **kwargs):
+        if self.update_error is not None:
+            raise self.update_error
         self.config_updates.append(kwargs)
         for k, v in kwargs.items():
             if v is not None:
-                if k == "target_ip_list":
+                if k == "networks":
                     self.config.update({k: v})
                 else:
                     self.config["monitoring"].update({k: v})
@@ -121,24 +134,31 @@ class FakeMonitor:
             [],
         )
 
-    def count_resources(self):
-        return (len(self.devices), 0)
-
-    def is_alive(self):
+    def is_healthy(self):
         return True
 
-    def database_health(self):
-        return {"connection": "ok", "schema": "ok"}
+    def _filtered_alert_events(self, ip: str | None, event_type: str | None):
+        return [
+            e
+            for e in self.alert_events
+            if (ip is None or ip in e["device_ip"])
+            and (event_type is None or e["event_type"] == event_type)
+        ]
 
-    def uptime(self):
-        global _start_uptime
-        return (datetime.now() - _start_uptime).seconds
+    def classify_recent_alert_events(
+        self,
+        limit: int = 10,
+        offset: int = 0,
+        ip: str | None = None,
+        event_type: str | None = None,
+    ):
+        self.alert_query_calls.append(
+            {"limit": limit, "offset": offset, "ip": ip, "event_type": event_type}
+        )
+        return self._filtered_alert_events(ip, event_type)
 
-    def classify_recent_alert_events(self, limit: int = 10, offset: int = 0):
-        return self.alert_events
-
-    def count_alert_events(self):
-        return len(self.alert_events)
+    def count_alert_events(self, ip: str | None = None, event_type: str | None = None):
+        return len(self._filtered_alert_events(ip, event_type))
 
     def get_availability(
         self,
@@ -167,9 +187,26 @@ def fake_monitor(fake_storage):
 
 
 @pytest.fixture
-def client(monkeypatch, fake_monitor):
+def auth(tmp_path, monkeypatch):
+    """An account database with the admin account, installed on the app."""
+    store = AuthStore(tmp_path / "auth.db")
+    store.set_password("admin", hash_password(TEST_PASSWORD))
+    settings = AuthSettings(store=store)
+    monkeypatch.setattr(app.state, "auth", settings, raising=False)
+    app.state.login_throttle = LoginThrottle()  # a fresh history per test
+    return settings
+
+
+@pytest.fixture
+def client(auth, fake_monitor):
     app.dependency_overrides[require_monitor] = lambda: fake_monitor
+    app.dependency_overrides[require_configurable_monitor] = lambda: fake_monitor
     try:
-        yield TestClient(app)
+        client = TestClient(app, base_url="http://127.0.0.1:8080")
+        client.cookies.set(
+            "woninet_session",
+            auth.store.create_session(1, auth.store.get_credentials("admin")[1]),
+        )
+        yield client
     finally:
         app.dependency_overrides.clear()

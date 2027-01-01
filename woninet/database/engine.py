@@ -1,11 +1,11 @@
-from pydantic import ValidationError
-from sqlalchemy import create_engine, Engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
-from woninet.database.base import Base
-from woninet.settings import get_settings
-from woninet.exc import DatabaseConnectionFailed
+from sqlalchemy.orm import Session, sessionmaker
+
 from woninet.core.diagnostic import DiagnosticManager
+from woninet.database.base import Base
+from woninet.exc import DatabaseConnectionFailed
+from woninet.settings import get_settings
 
 
 class DatabaseEngine:
@@ -70,9 +70,13 @@ class DatabaseEngine:
 
     def init_db(self) -> None:
         """
-        Initialize the database and create missing tables.
+        Create tables for in-memory SQLite. Persistent databases are managed by Alembic.
         """
         try:
+            url = self.engine.url
+            if not (url.get_backend_name() == "sqlite" and url.database == ":memory:"):
+                return
+
             import woninet.database.tables  # noqa: F401
 
             Base.metadata.create_all(bind=self.engine)
@@ -87,12 +91,6 @@ class DatabaseEngine:
             raise DatabaseConnectionFailed(
                 f"Could not connect to database at {host}:{port}"
             )
-
-    def get_database_engine(self) -> Engine:
-        """
-        Return the SQLAlchemy Engine instance.
-        """
-        return self.engine
 
     def get_session_factory(self) -> sessionmaker[Session]:
         """
@@ -121,26 +119,25 @@ class DatabaseEngine:
                 "Missing required key 'type' under 'database' in 'config.json'."
             )
 
-        if self.database_type == "sqlite":
-            if self.database_path is None or self.database_path.strip() == "":
-                self.diagnostics.add_issue(
-                    component="database",
-                    code="DATABASE_CONFIG_FAILED",
-                    message="Cannot validate the database parameters form `config.json`.",
-                )
-                self.diagnostics.add_issue(
-                    component="configuration",
-                    code="CONFIG_KEY_MISSING",
-                    message="The database URL or path is not defined.",
-                    docs_url="https://github.com/woninet/woninet#configuration",
-                )
-                raise ValueError("The database URL or path is not defined.")
+        if self.database_type == "sqlite" and (
+            self.database_path is None or not self.database_path.strip()
+        ):
+            self.diagnostics.add_issue(
+                component="database",
+                code="DATABASE_CONFIG_FAILED",
+                message="Cannot validate the database parameters form `config.json`.",
+            )
+            self.diagnostics.add_issue(
+                component="configuration",
+                code="CONFIG_KEY_MISSING",
+                message="The database URL or path is not defined.",
+                docs_url="https://github.com/woninet/woninet#configuration",
+            )
+            raise ValueError("The database URL or path is not defined.")
 
-        try:
-            settings = get_settings()
-            self.woninet_database_url = settings.woninet_database_url
-        except ValidationError:
-            self.woninet_database_url = self.database_path
+        self.woninet_database_url = (
+            get_settings().woninet_database_url or self.database_path
+        )
 
         if self.woninet_database_url is None:
             self.diagnostics.add_issue(

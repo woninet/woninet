@@ -22,6 +22,7 @@ logs.txt
 config.json
 .env
 stats.json
+*.bak
 
 # Not needed to build the package
 tests

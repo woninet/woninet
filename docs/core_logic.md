@@ -13,17 +13,21 @@ It does this by:
 - Connecting to `8.8.8.8:80` (no data is sent)
 - Reading the local address assigned to that connection
 
-If the network is unreachable, Python raises a network error and the script terminates early.
+This address is only a fallback. It is shown on the dashboard and used to skip the machine
+itself, but it is **not** used as the source of probes. By default, the operating system
+chooses the source address from its routing table, so targets behind other interfaces are
+reachable. To send probes from a specific local address, set a `source` for a group of
+targets (see `networks` in the [README](../README.md#networks)).
 
-This ensures the monitor only proceeds when the system has an active interface.
+If there is no default route, a warning is logged and monitoring continues.
 
 ## 2. Initializing the Monitoring Core
 
-An instance of `NetworkMonitorCore` is created using `MonitorManager`, either by the server or the CLI interface, depending on the running mode.
+An instance of `NetworkMonitorCore` is created using `MonitorManager` by the server.
 
 The core receives:
 
-- The source IP address
+- The default route address (may be `None`)
 - Initial settings (intervals, alert rule)
 - The full state containers (devices, history, alerts)
 - The arp_noise_limit, and max_thread_workers parameter, which will be passed to PingCollector instance.
@@ -43,15 +47,26 @@ It is the central controller of the system.
 
 ## 3. IP address Enumeration
 
-Woninet uses the `ManualIPEnumerator` class to generate a dictionary of candidate devices 
-from the user-provided list of IP addresses and ranges. The list can contain single IP
-addresses or ranges. For example:
+Woninet uses `expand_targets()` to validate the user-provided list and generate a
+dictionary of candidate devices. The list can contain up to 1024 IPv4 addresses, given
+as single addresses or last-octet ranges (IPv6 is not accepted). For example:
 
 ```text
 192.168.1.1, 192.168.1.100-200
 ```
 
 An empty list indicates that no scan cycle will run.
+
+Targets are grouped into `networks`, each with its own `source` address and scan
+`interval`. `validate_networks()` checks the whole setting: an address may belong to one
+network only, there can be at most 64 networks, and the total is still limited to 1024
+addresses. A network may have no targets, in which case it scans nothing. A file from an
+earlier version that has `target_ip_list` is converted to a network named `default` when
+the application starts, with a backup of the old file.
+
+Every cycle, the monitor scans only the networks that are due. A network is due again after
+its `interval` seconds. Addresses that belong to the machine itself (loopback addresses
+and the addresses of its interfaces) are never probed.
 
 Enumeration only constructs the list of potential devices and does not
 determine whether devices exist or respond.
@@ -193,8 +208,6 @@ a state change.
 
 ## 7. Looping and Scheduling
 
-Looping behavior depends on the execution mode. The `MonitorManager` is responsible for managing the lifecycle and execution of the network monitoring core.
+The `MonitorManager` is responsible for managing the lifecycle and execution of the network monitoring core.
 
-In the **CLI interface**, `MonitorManager` is initialized within the `main()` function to start and manage the network monitoring core. The monitoring cycle runs continuously until the process is interrupted or stopped.
-
-In the **web-based dashboard**, `MonitorManager` is initialized during the FastAPI application lifespan. It manages the network monitoring core independently of the web server, while periodic updates are handled by `app.js` on the frontend.
+The `MonitorManager` is initialized during the FastAPI application lifespan. It manages the network monitoring core independently of the web server, while periodic updates are handled by `app.js` on the frontend.
